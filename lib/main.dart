@@ -1,0 +1,581 @@
+import 'dart:async';
+import 'dart:io';
+import 'dart:ui' show AppExitResponse;
+
+import 'package:flutter/foundation.dart'
+    show compute, ComputeCallback, mapEquals;
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:path/path.dart' as p;
+
+import 'art.dart';
+import 'i18n.dart';
+import 'delivery.dart';
+import 'installer.dart';
+import 'model.dart';
+import 'market.dart';
+import 'mods.dart';
+import 'replacement_dialog.dart';
+import 'sizes.dart';
+import 'shelf.dart';
+import 'storage.dart';
+import 'widgets.dart';
+import 'world_writer.dart';
+
+part 'actions.dart';
+part 'account.dart';
+part 'cloud_view.dart';
+part 'offer_download.dart';
+part 'views.dart';
+part 'dialogs.dart';
+
+void main() => runApp(const BlockDock());
+
+// 每个后台 isolate 都独立初始化语言，保持错误提示与界面一致。
+FutureOr<R> _runLocalized<Q, R>((ComputeCallback<Q, R>, Q, String) args) {
+  appLanguage = args.$3;
+  return args.$1(args.$2);
+}
+
+Future<R> _compute<Q, R>(ComputeCallback<Q, R> work, Q input) =>
+    compute(_runLocalized<Q, R>, (work, input, appLanguage));
+
+class BlockDock extends StatefulWidget {
+  const BlockDock({
+    super.key,
+    this.dataHome,
+    this.fetchContent,
+    this.contentLength,
+  });
+  final FetchContent? fetchContent;
+  final Future<int?> Function(Uri)? contentLength;
+  final String? dataHome;
+  @override
+  State<BlockDock> createState() => _BlockDockState();
+}
+
+class _BlockDockState extends State<BlockDock> {
+  String get languagePath =>
+      p.join(widget.dataHome ?? Preferences.defaultHome, 'language.json');
+  @override
+  void initState() {
+    super.initState();
+    appLanguage = 'zh';
+    try {
+      if (File(languagePath).existsSync()) {
+        final code = readObject(languagePath)['language'];
+        if (code is String && languageNames.containsKey(code)) {
+          appLanguage = code;
+        }
+      }
+    } catch (_) {
+      /* 无法读取时用中文启动，保留原配置。 */
+    }
+    if (appLanguage != 'zh') _setTitle();
+  }
+
+  Future<void> _setTitle() async {
+    try {
+      await _native.invokeMethod<void>('language', appLanguage);
+    } on MissingPluginException {
+      /* 测试或不带原生标题栏的平台。 */
+    } on PlatformException {
+      /* 原生标题保持不变。 */
+    }
+  }
+
+  bool setLanguage(String code) {
+    if (code == appLanguage || !languageNames.containsKey(code)) return true;
+    setState(() => appLanguage = code);
+    _setTitle();
+    try {
+      saveJson(languagePath, {'language': code});
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => MaterialApp(
+    title: tr('方块仓'),
+    debugShowCheckedModeBanner: false,
+    locale: Locale(appLanguage, appLanguage == 'zh' ? 'CN' : null),
+    supportedLocales: const [Locale('zh', 'CN'), Locale('ja'), Locale('en')],
+    localizationsDelegates: GlobalMaterialLocalizations.delegates,
+    theme: ThemeData(
+      brightness: Brightness.dark,
+      useMaterial3: true,
+      fontFamily: switch (appLanguage) {
+        'ja' => 'Yu Gothic UI',
+        'en' => 'Segoe UI',
+        _ => 'Microsoft YaHei UI',
+      },
+      fontFamilyFallback: const ['Microsoft YaHei', 'Segoe UI', 'SimHei'],
+      scaffoldBackgroundColor: bg,
+      colorScheme: const ColorScheme.dark(
+        primary: accent,
+        onPrimary: bg,
+        surface: panel,
+        onSurface: ink,
+        secondary: accent,
+        outline: edge,
+      ),
+      dividerColor: edge,
+      dividerTheme: const DividerThemeData(color: edge, thickness: 1, space: 1),
+      scrollbarTheme: ScrollbarThemeData(
+        thickness: const WidgetStatePropertyAll(4),
+        thumbColor: WidgetStatePropertyAll(dim.withValues(alpha: .55)),
+      ),
+      tooltipTheme: TooltipThemeData(
+        decoration: box(
+          const Color(0xff343434),
+          border: const Color(0xff525252),
+          radius: 7,
+        ),
+        textStyle: font(12.5),
+        constraints: const BoxConstraints(maxWidth: 390),
+        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
+      ),
+      inputDecorationTheme: InputDecorationThemeData(
+        filled: true,
+        fillColor: const Color(0xff171718),
+        hintStyle: font(13, dim),
+        isDense: true,
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 13,
+          vertical: 13,
+        ),
+        border: OutlineInputBorder(
+          borderRadius: round(9),
+          borderSide: const BorderSide(color: edge),
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: round(9),
+          borderSide: const BorderSide(color: edge),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: round(9),
+          borderSide: const BorderSide(color: accent),
+        ),
+      ),
+    ),
+    home: Home(
+      dataHome: widget.dataHome,
+      fetchContent: widget.fetchContent,
+      contentLength: widget.contentLength,
+    ),
+  );
+}
+
+const _native = MethodChannel('blockdock/windows');
+typedef _Scan = ({
+  List<Layout> choices,
+  Layout? layout,
+  List<WorldTemplate> templates,
+  StoreStamp? stamp,
+  List<World> worlds,
+  World? world,
+  Library lib,
+  bool playing,
+});
+_Scan _scan((String?, String?) input) {
+  final choices = Layout.detect();
+  final root = input.$1;
+  Layout? layout = choices.where((d) => d.account == root).firstOrNull;
+  if (layout == null && root != null && Directory(root).existsSync()) {
+    layout = Layout.custom(root);
+    choices.add(layout);
+  }
+  layout ??= choices.firstOrNull;
+  final worlds = layout?.listWorlds() ?? <World>[];
+  final selected =
+      worlds.where((w) => w.path == input.$2).firstOrNull ?? worlds.firstOrNull;
+  return (
+    choices: choices,
+    layout: layout,
+    stamp: storeStamp(layout?.store),
+    templates: layout == null ? [] : WorldTemplate.scan(layout),
+    worlds: worlds,
+    world: selected,
+    lib: layout?.scan(selected) ?? Library([], {}, []),
+    playing: gameRunning(),
+  );
+}
+
+Library _localLibrary(Layout layout) => layout.scan(null, includeStore: false);
+Library _readLib((Layout, World) args) => args.$1.scan(args.$2);
+void _apply((Preferences, Layout, World, StackSet) args) =>
+    args.$1.apply(args.$2, args.$3, args.$4);
+InstallBatch _prepareFiles(
+  (Layout, List<String>, Set<String>?, Set<String>?) args,
+) => prepareInstall(args.$1, args.$2, expected: args.$3, target: args.$4);
+List<Pack> _commitFiles((InstallBatch, Preferences, InstallMode?) args) =>
+    args.$1.commit(args.$2, mode: args.$3);
+void _cleanFiles(InstallBatch batch) => batch.dispose();
+String _create((Layout, NewWorld) args) => args.$2.create(args.$1);
+Future<String> _archive((Preferences, World) args) =>
+    backupWorld(args.$1, args.$2);
+RemovalPlan _inspectRemoval((Layout, Mod) args) =>
+    RemovalPlan.inspect(args.$1, args.$2);
+void _remove((Layout, Preferences, RemovalPlan) args) =>
+    args.$3.commit(args.$1, args.$2);
+void _purge((Layout, Preferences, TrashItem) args) =>
+    args.$3.purge(args.$1, args.$2);
+void _restore((Layout, Preferences, TrashItem) args) =>
+    args.$3.restore(args.$1, args.$2);
+
+class Home extends StatefulWidget {
+  const Home({super.key, this.dataHome, this.fetchContent, this.contentLength});
+  final FetchContent? fetchContent;
+  final Future<int?> Function(Uri)? contentLength;
+  final String? dataHome;
+  @override
+  State<Home> createState() => _HomeState();
+}
+
+class _HomeState extends State<Home> {
+  late final AppLifecycleListener lifecycle;
+  final search = TextEditingController();
+  final accountSearch = TextEditingController();
+  final accountScroll = ScrollController();
+  bool showAccount = false;
+  int shelfTab = 0;
+  ModOrigin? installedOrigin;
+  AccountFilter offerFilter = AccountFilter.mods;
+  final market = MarketSession();
+  CatalogTransfer? _transfer;
+  // 下载阶段只更新进度文字，保留底层列表、缩略图和滚动位置。
+  final _downloadProgress = ValueNotifier<String>('');
+  bool _checkAfterGame = false;
+  StoreStamp? _storeStamp;
+
+  // 游戏可以从启动器直接打开。回到任一列表都要识别游戏新增或更新的包。
+  Future<void> _resumeLibrary() async {
+    final target = layout;
+    bool ready() =>
+        mounted &&
+        busy == null &&
+        layout == target &&
+        ModalRoute.of(context)?.isCurrent == true;
+    if (target == null || !ready()) return;
+    if (!_checkAfterGame) {
+      if (target.store == null) return;
+      final current = await _compute(storeStamp, target.store);
+      if (!ready() || mapEquals(_storeStamp, current)) {
+        return;
+      }
+    }
+    _checkAfterGame = false;
+    await work(tr('正在识别游戏中的商城文件'), () async {
+      await refresh(keep: true, keepFilters: true);
+    });
+    if (mounted) checkVisibleLinks();
+  }
+
+  bool _checkingUpdates = false;
+  // 同步完成时商品实例会更新，链接检查结果只属于当前账户的本次同步。
+  final _linkChecks = <AccountOffer, int>{};
+  void _marketChanged() {
+    _linkChecks.removeWhere((item, _) => !market.offers.contains(item));
+    repaint();
+    // 同步可能经过多次轮询。只在用户主动检查且取得最终清单后提示结果。
+    if (_checkingUpdates && !market.loading) {
+      _checkingUpdates = false;
+      if (market.phase == 'done' && showAccount && shelfTab == 3) {
+        reportUpdates();
+      }
+    }
+    if (market.phase == 'done') checkVisibleLinks();
+  }
+
+  Shelf shelf = Shelf.empty;
+  final orderScroll = ScrollController();
+  final libraryScroll = ScrollController();
+  Preferences prefs = Preferences(Preferences.defaultHome);
+  List<Layout> choices = [];
+  Layout? layout;
+  List<World> worlds = [];
+  World? world;
+  bool playing = false;
+  String? initError;
+  List<WorldTemplate> templates = [];
+  Library library = Library([], {}, []);
+  StackSet draft = StackSet();
+  String? category;
+  bool largestFirst = false;
+  Map<String, int?> sizes = {};
+  int _generation = 0;
+  Future<void> measurePacks() async {
+    final id = ++_generation;
+    final paths = [
+      ...library.packs,
+      if (showAccount)
+        for (final item in shelf.restorable) ...item.parts,
+    ].map((x) => x.path).whereType<String>().toSet().toList();
+    final totals = await _compute(scanSizes, paths);
+    if (id == _generation && mounted) repaint(() => sizes = totals);
+  }
+
+  int filter = 0;
+  bool hiddenView = false;
+  String? busy = tr('正在读取游戏目录');
+  bool get dirty => world != null && !world!.config.same(draft);
+  bool get editable => world != null && world!.error == null;
+  Mods get groups =>
+      Mods(library, include: [if (world != null) world!.config, draft]);
+
+  @override
+  void initState() {
+    super.initState();
+    market.addListener(_marketChanged);
+    lifecycle = AppLifecycleListener(
+      onResume: () {
+        market.resume();
+        _resumeLibrary();
+      },
+      onExitRequested: () async {
+        if (busy != null) return AppExitResponse.cancel;
+        return await discard() ? AppExitResponse.exit : AppExitResponse.cancel;
+      },
+    );
+    _native.setMethodCallHandler((call) async {
+      if (call.method == 'drop' &&
+          busy == null &&
+          mounted &&
+          ModalRoute.of(context)?.isCurrent == true) {
+        await addFiles(List<String>.from(call.arguments));
+      }
+    });
+    load();
+  }
+
+  @override
+  void dispose() {
+    _transfer?.cancel();
+    _downloadProgress.dispose();
+    lifecycle.dispose();
+    market.removeListener(_marketChanged);
+    market.dispose();
+    _native.setMethodCallHandler(null);
+    orderScroll.dispose();
+    libraryScroll.dispose();
+    search.dispose();
+    accountSearch.dispose();
+    accountScroll.dispose();
+    super.dispose();
+  }
+
+  void repaint([VoidCallback? change]) {
+    if (mounted) setState(change ?? () {});
+  }
+
+  void top(ScrollController scroll) {
+    if (scroll.hasClients) scroll.jumpTo(0);
+  }
+
+  void resetFilter() {
+    search.clear();
+    filter = 0;
+    category = null;
+    hiddenView = false;
+    top(libraryScroll);
+    top(orderScroll);
+  }
+
+  Future<void> load() async {
+    try {
+      prefs = Preferences.load(widget.dataHome ?? Preferences.defaultHome);
+      await refresh(root: prefs.account, selected: prefs.world);
+      initError = null;
+    } catch (e) {
+      initError = e.toString();
+    } finally {
+      repaint(() => busy = null);
+    }
+  }
+
+  Future<void> refresh({
+    String? root,
+    String? selected,
+    bool keep = false,
+    bool keepFilters = false,
+  }) async {
+    final data = await _compute(_scan, (
+      root ?? layout?.account,
+      selected ?? world?.path,
+    ));
+    if (!mounted) return;
+    final preserve = keep && dirty;
+    if (preserve &&
+        (data.world?.path != world?.path ||
+            !world!.config.same(data.world!.config))) {
+      throw Problem(tr('世界文件已变更。请先将当前调整保存为预设，再刷新。'));
+    }
+    final index = showAccount && data.layout != null
+        ? await _compute(_readShelf, (
+            data.layout!,
+            prefs,
+            data.worlds,
+            data.lib,
+          ))
+        : Shelf.empty;
+    if (!mounted) return;
+    if (data.layout?.account != layout?.account) {
+      accountSearch.clear();
+      offerFilter = AccountFilter.mods;
+    }
+    await market.attach(data.layout?.key ?? '0000000000000000');
+    if (!mounted) return;
+    repaint(() {
+      shelf = index;
+      choices = data.choices;
+      layout = data.layout;
+      worlds = data.worlds;
+      world = data.world;
+      _storeStamp = data.stamp;
+      templates = data.templates;
+      library = data.lib;
+      measurePacks();
+      playing = data.playing;
+      if (!preserve) {
+        draft = world?.config.copy() ?? StackSet();
+        if (!keepFilters) resetFilter();
+      }
+    });
+  }
+
+  Future<void> work(String label, Future<void> Function() task) async {
+    if (busy != null) return;
+    repaint(() => busy = label);
+    try {
+      await task();
+    } catch (e) {
+      if (mounted) await message(tr('操作未完成'), e.toString());
+    } finally {
+      repaint(() => busy = null);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final size = MediaQuery.sizeOf(context);
+    final slim = size.width < 1110;
+    final pad = slim ? 14.0 : 22.0;
+    return Scaffold(
+      body: Stack(
+        children: [
+          if (initError != null)
+            Center(
+              child: SizedBox(
+                width: 490,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    txt(tr('读取失败'), 20, ink, bold),
+                    gap(12),
+                    note(initError!, color: red),
+                    gap(14),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        action(
+                          tr('打开配置目录'),
+                          Icons.folder_open_rounded,
+                          () => open(prefs.home),
+                        ),
+                        gap(10),
+                        action(tr('重新读取'), Icons.refresh, load, primary: true),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            )
+          else
+            Row(
+              children: [
+                sidebar(slim),
+                Expanded(
+                  child: Padding(
+                    padding: EdgeInsets.all(pad),
+                    child: showAccount
+                        ? accountCenter(slim)
+                        : Column(
+                            children: [
+                              banner(
+                                size.height < 685
+                                    ? 98
+                                    : size.height < 770
+                                    ? 120
+                                    : 144,
+                              ),
+                              gap(slim ? 14 : 18),
+                              Expanded(
+                                child: Row(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: [
+                                    Expanded(
+                                      flex: 55,
+                                      child: libraryPane(slim),
+                                    ),
+                                    gap(slim ? 12 : 18),
+                                    Expanded(flex: 45, child: orderPane(slim)),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                  ),
+                ),
+              ],
+            ),
+          if (busy != null) ...[
+            const ModalBarrier(dismissible: false, color: Color(0x89101010)),
+            Center(
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 22,
+                  vertical: 18,
+                ),
+                decoration: box(tile, border: edge, radius: 14),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const SizedBox.square(
+                      dimension: 19,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: accent,
+                      ),
+                    ),
+                    gap(13),
+                    Flexible(
+                      child: _transfer == null
+                          ? txt(busy!, 14, ink, bold)
+                          : ValueListenableBuilder<String>(
+                              valueListenable: _downloadProgress,
+                              builder: (_, progress, _) =>
+                                  txt(progress, 14, ink, bold),
+                            ),
+                    ),
+                    if (_transfer != null) ...[
+                      gap(12),
+                      action(
+                        tr('取消下载'),
+                        Icons.close_rounded,
+                        () => _transfer?.cancel(),
+                        quiet: true,
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
