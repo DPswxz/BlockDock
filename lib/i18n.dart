@@ -463,6 +463,17 @@ const translations = <String, (String, String)>{
     "Registration alone does not guarantee Xbox or Marketplace access. Use an ID approved for this app. No secret is needed.",
     "登録だけで Xbox やマーケットプレイスにアクセスできるとは限りません。このアプリで承認された ID を使用してください。シークレットは不要です。",
   ),
+  "高级设置": ("Advanced settings", "詳細設定"),
+  "使用默认登录": ("Use default sign-in", "標準のログインに戻る"),
+  "用默认浏览器登录": ("Sign in with browser", "ブラウザーでログイン"),
+  "请在微软官网输入方块仓显示的代码，核对应用名称后，用自己的微软账号授权。": (
+    "Enter the code shown in BlockDock on the Microsoft website. Check the app name before authorizing with your own account.",
+    "Microsoft の公式サイトで BlockDock に表示されたコードを入力し、アプリ名を確認してからご自身のアカウントで許可してください。",
+  ),
+  "用自己的微软账号登录，在「我的库」中查看尚未下载的附加包。": (
+    "Sign in with your Microsoft account to see add-ons you haven't downloaded in My Library.",
+    "ご自身の Microsoft アカウントでログインすると、未ダウンロードのアドオンもマイライブラリに表示されます。",
+  ),
   "请求登录代码": ("Get sign-in code", "コードを取得"),
   "未能保存应用 ID，本次仍可登录": (
     "Couldn’t save ID. You can still sign in.",

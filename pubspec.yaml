@@ -1,7 +1,7 @@
 name: bedrock_manager
 description: 方块仓 · Windows 基岩版模组与世界管理器
 publish_to: none
-version: 1.6.12+22
+version: 1.6.13+23
 
 environment:
   sdk: ^3.14.0

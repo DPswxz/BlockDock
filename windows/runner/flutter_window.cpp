@@ -17,9 +17,9 @@ using Channel = flutter::MethodChannel<Value>;
 static constexpr char kChannel[] = "blockdock/windows";
 
 const wchar_t* BlockDockTitle(const std::string& code) {
-  if (code == "en") return L"BlockDock 1.6.12  ·  Minecraft Bedrock Mod Manager";
-  if (code == "ja") return L"BlockDock 1.6.12  ·  Minecraft 統合版 Mod 管理";
-  return L"\u65b9\u5757\u4ed3 1.6.12  \u00b7  Minecraft \u57fa\u5ca9\u7248\u6a21\u7ec4\u7ba1\u7406\u5668";
+  if (code == "en") return L"BlockDock 1.6.13  ·  Minecraft Bedrock Mod Manager";
+  if (code == "ja") return L"BlockDock 1.6.13  ·  Minecraft 統合版 Mod 管理";
+  return L"\u65b9\u5757\u4ed3 1.6.13  \u00b7  Minecraft \u57fa\u5ca9\u7248\u6a21\u7ec4\u7ba1\u7406\u5668";
 }
 
 static List PickPaths(HWND owner, bool folder) {

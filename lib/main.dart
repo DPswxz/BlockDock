@@ -29,7 +29,12 @@ part 'offer_download.dart';
 part 'views.dart';
 part 'dialogs.dart';
 
-void main() => runApp(const BlockDock());
+// 仅可注入方块仓的公开客户端标识。桌面程序中的值可被读取。
+void main() => runApp(
+  const BlockDock(
+    publicClientId: String.fromEnvironment('BLOCKDOCK_CLIENT_ID'),
+  ),
+);
 
 // 每个后台 isolate 都独立初始化语言，保持错误提示与界面一致。
 FutureOr<R> _runLocalized<Q, R>((ComputeCallback<Q, R>, Q, String) args) {
@@ -44,12 +49,14 @@ class BlockDock extends StatefulWidget {
   const BlockDock({
     super.key,
     this.dataHome,
+    this.publicClientId = '',
     this.fetchContent,
     this.contentLength,
   });
   final FetchContent? fetchContent;
   final Future<int?> Function(Uri)? contentLength;
   final String? dataHome;
+  final String publicClientId;
   @override
   State<BlockDock> createState() => _BlockDockState();
 }
@@ -161,6 +168,7 @@ class _BlockDockState extends State<BlockDock> {
       ),
     ),
     home: Home(
+      publicClientId: widget.publicClientId,
       dataHome: widget.dataHome,
       fetchContent: widget.fetchContent,
       contentLength: widget.contentLength,
@@ -226,10 +234,17 @@ void _restore((Layout, Preferences, TrashItem) args) =>
     args.$3.restore(args.$1, args.$2);
 
 class Home extends StatefulWidget {
-  const Home({super.key, this.dataHome, this.fetchContent, this.contentLength});
+  const Home({
+    super.key,
+    this.publicClientId = '',
+    this.dataHome,
+    this.fetchContent,
+    this.contentLength,
+  });
   final FetchContent? fetchContent;
   final Future<int?> Function(Uri)? contentLength;
   final String? dataHome;
+  final String publicClientId;
   @override
   State<Home> createState() => _HomeState();
 }
@@ -276,7 +291,20 @@ class _HomeState extends State<Home> {
   bool _checkingUpdates = false;
   // 同步完成时商品实例会更新，链接检查结果只属于当前账户的本次同步。
   final _linkChecks = <AccountOffer, int>{};
+  // 只有用户主动选择使用浏览器登录，才对这次设备代码请求打开一次网页。
+  bool _openVerification = false;
   void _marketChanged() {
+    if (_openVerification && market.phase != 'starting') {
+      _openVerification = false;
+      if (mounted &&
+          showAccount &&
+          shelfTab == 3 &&
+          market.phase == 'prompt' &&
+          market.verificationAddress.isNotEmpty &&
+          ModalRoute.of(context)?.isCurrent == true) {
+        unawaited(accountPage(market.verificationPage));
+      }
+    }
     _linkChecks.removeWhere((item, _) => !market.offers.contains(item));
     repaint();
     // 同步可能经过多次轮询。只在用户主动检查且取得最终清单后提示结果。

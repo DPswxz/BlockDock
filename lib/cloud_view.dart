@@ -29,6 +29,9 @@ extension _CloudView on _HomeState {
     }
   }
 
+  String get _releaseId => widget.publicClientId.trim();
+  bool get _directLogin => validApplication(_releaseId);
+
   Future<void> configureMarket() async {
     if (market.loading) return;
     var id = market.appId.isEmpty
@@ -44,7 +47,11 @@ extension _CloudView on _HomeState {
     } catch (_) {
       // 配置文件不可用时仍允许手动输入。
     }
+    // 常规登录只使用构建时明确提供的公开 ID，旧的本机设置仍可在高级选项中使用。
+    var advanced = !_directLogin;
     var remember = savedApp.existsSync() && id.isNotEmpty;
+    if (id.isEmpty && _directLogin) id = _releaseId;
+    final defaultVersion = version;
     var autoLogin = true;
     final ok = await showDialog<bool>(
       context: context,
@@ -56,32 +63,45 @@ extension _CloudView on _HomeState {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               note(tr('使用默认浏览器授权 Xbox 登录。自动登录需要微软的离线访问权限，不保存密码。'), color: ink),
-              gap(14),
-              field(
-                tr('应用程序（客户端）ID'),
-                TextFormField(
-                  initialValue: id,
-                  autofocus: id.isEmpty,
-                  style: font(13),
-                  decoration: InputDecoration(
-                    hintText: tr('填写方块仓在 Microsoft Entra 中注册的应用 ID'),
-                    errorText: id.isNotEmpty && !validApplication(id)
-                        ? tr('请输入有效的应用 ID，不能填写邮箱、密码或密钥。')
-                        : null,
-                  ),
-                  onChanged: (v) => update(() => id = v.trim()),
+              if (_directLogin) ...[
+                gap(8),
+                note(tr('请在微软官网输入方块仓显示的代码，核对应用名称后，用自己的微软账号授权。')),
+                gap(8),
+                action(
+                  advanced ? tr('使用默认登录') : tr('高级设置'),
+                  advanced ? Icons.arrow_back_rounded : Icons.tune_rounded,
+                  () => update(() => advanced = !advanced),
+                  quiet: true,
                 ),
-              ),
-              CheckboxListTile(
-                value: remember,
-                onChanged: (v) => update(() => remember = v ?? false),
-                title: txt(tr('在此电脑记住公开的应用 ID'), 13, muted),
-                dense: true,
-                contentPadding: EdgeInsets.zero,
-                activeColor: accent,
-                checkColor: bg,
-                controlAffinity: ListTileControlAffinity.leading,
-              ),
+              ],
+              if (advanced) ...[
+                gap(14),
+                field(
+                  tr('应用程序（客户端）ID'),
+                  TextFormField(
+                    initialValue: id,
+                    autofocus: id.isEmpty,
+                    style: font(13),
+                    decoration: InputDecoration(
+                      hintText: tr('填写方块仓在 Microsoft Entra 中注册的应用 ID'),
+                      errorText: id.isNotEmpty && !validApplication(id)
+                          ? tr('请输入有效的应用 ID，不能填写邮箱、密码或密钥。')
+                          : null,
+                    ),
+                    onChanged: (v) => update(() => id = v.trim()),
+                  ),
+                ),
+                CheckboxListTile(
+                  value: remember,
+                  onChanged: (v) => update(() => remember = v ?? false),
+                  title: txt(tr('在此电脑记住公开的应用 ID'), 13, muted),
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  activeColor: accent,
+                  checkColor: bg,
+                  controlAffinity: ListTileControlAffinity.leading,
+                ),
+              ],
               CheckboxListTile(
                 value: autoLogin,
                 onChanged: (v) => update(() => autoLogin = v ?? false),
@@ -93,50 +113,53 @@ extension _CloudView on _HomeState {
                 checkColor: bg,
                 controlAffinity: ListTileControlAffinity.leading,
               ),
-              field(
-                tr('基岩版版本'),
-                TextFormField(
-                  initialValue: version,
-                  style: font(13),
-                  onChanged: (v) => update(() => version = v.trim()),
+              if (advanced) ...[
+                field(
+                  tr('基岩版版本'),
+                  TextFormField(
+                    initialValue: version,
+                    style: font(13),
+                    onChanged: (v) => update(() => version = v.trim()),
+                  ),
                 ),
-              ),
-              Container(
-                padding: const EdgeInsets.all(13),
-                decoration: box(bg),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    txt(tr('应用 ID 从哪里获取？'), 13, diamond, bold),
-                    gap(5),
-                    note(
-                      tr(
-                        '在 Microsoft Entra 管理中心的「应用注册」中选择或注册自己的应用，从「概述」复制应用程序 ID。应用需支持个人微软账户，并在「身份验证」中允许公共客户端流。',
+                Container(
+                  padding: const EdgeInsets.all(13),
+                  decoration: box(bg),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      txt(tr('应用 ID 从哪里获取？'), 13, diamond, bold),
+                      gap(5),
+                      note(
+                        tr(
+                          '在 Microsoft Entra 管理中心的「应用注册」中选择或注册自己的应用，从「概述」复制应用程序 ID。应用需支持个人微软账户，并在「身份验证」中允许公共客户端流。',
+                        ),
                       ),
-                    ),
-                    gap(8),
-                    note(
-                      tr(
-                        '普通应用注册不保证能访问 Xbox 和 Minecraft 商城。只使用获准用于本应用的 ID。无需客户端密钥。',
+                      gap(8),
+                      note(
+                        tr(
+                          '普通应用注册不保证能访问 Xbox 和 Minecraft 商城。只使用获准用于本应用的 ID。无需客户端密钥。',
+                        ),
+                        color: peach,
                       ),
-                      color: peach,
-                    ),
-                    gap(7),
-                    SelectableText(
-                      'https://entra.microsoft.com/',
-                      style: font(12, diamond),
-                    ),
-                  ],
+                      gap(7),
+                      SelectableText(
+                        'https://entra.microsoft.com/',
+                        style: font(12, diamond),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
+              ],
             ],
           ),
           width: 515,
-          submit: tr('请求登录代码'),
+          submit: advanced ? tr('请求登录代码') : tr('用默认浏览器登录'),
           confirm:
-              validApplication(id) &&
-                  RegExp(r'^\d{1,3}\.\d{1,3}\.\d{1,5}(\.\d{1,5})?$')
-                      .hasMatch(version)
+              !advanced ||
+                  validApplication(id) &&
+                      RegExp(r'^\d{1,3}\.\d{1,3}\.\d{1,5}(\.\d{1,5})?$')
+                          .hasMatch(version)
               ? () => Navigator.pop(ctx, true)
               : null,
         ),
@@ -144,6 +167,12 @@ extension _CloudView on _HomeState {
     );
     if (ok != true || !mounted) return;
     selectShelf(3);
+    if (!advanced) {
+      if (market.loading || !_directLogin) return;
+      _openVerification = true;
+      await market.login(_releaseId, defaultVersion, remember: autoLogin);
+      return;
+    }
     try {
       if (remember) {
         atomicWrite(savedApp.path, id.codeUnits);
@@ -231,7 +260,11 @@ extension _CloudView on _HomeState {
                     gap(6),
                     note(tr('账户服务正在响应，无需启动游戏。')),
                   ] else
-                    note(tr('登录后可在库中查看尚未下载的附加包。首次连接需要应用 ID 和 Xbox 服务权限。')),
+                    note(
+                      _directLogin
+                          ? tr('用自己的微软账号登录，在「我的库」中查看尚未下载的附加包。')
+                          : tr('登录后可在库中查看尚未下载的附加包。首次连接需要应用 ID 和 Xbox 服务权限。'),
+                    ),
                   gap(14),
                   Wrap(
                     spacing: 10,
@@ -280,7 +313,7 @@ extension _CloudView on _HomeState {
                           ),
                         action(
                           market.error.isEmpty
-                              ? tr('配置并登录')
+                              ? (_directLogin ? tr('登录微软账号') : tr('配置并登录'))
                               : market.xboxFailure
                               ? tr('重新登录')
                               : tr('检查登录设置'),
