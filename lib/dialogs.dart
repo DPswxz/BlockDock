@@ -390,12 +390,19 @@ extension _Dialogs on _HomeState {
                   ]),
                 )
               else if (mod.origin == ModOrigin.thirdParty)
-                note(tr("这套文件位于{0}目录，可在「模组库 → 第三方」找到。", [mod.source.label])),
+                note(tr("这套文件位于{0}目录，可在「模组库 → 外部」找到。", [mod.source.label])),
               if (x.source == Source.market)
                 note(tr('文件来自商城目录，可能包含免费或订阅内容。购买状态以游戏内为准。')),
               if (x.source == Source.template) note(tr('模板附带的文件仅在此世界使用。')),
               if (x.source == Source.unknown)
                 note(tr('未找到对应文件。管理器会保留原有引用，除非你主动停用或替换。'), color: peach),
+              if (canShareMod(library, mod)) ...[
+                gap(8),
+                action(shareLabel(mod), Icons.drive_file_move_outlined, () {
+                  Navigator.pop(ctx);
+                  shareMod(mod);
+                }, wide: true),
+              ],
               if (extraAction != null) ...[gap(8), extraAction(ctx)],
               gap(8),
               action(tr('设置分类'), Icons.sell_outlined, () {

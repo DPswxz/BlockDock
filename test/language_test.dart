@@ -91,6 +91,17 @@ void main() {
       await tap(languageNames[appLanguage]!);
       await tap(languageNames[code]!);
       expect(appLanguage, code);
+      final market = code == 'en'
+          ? 'Marketplace'
+          : code == 'ja'
+          ? 'マーケット'
+          : '市场';
+      final external = code == 'en' ? 'External' : '外部';
+      expect(find.text(market), findsWidgets);
+      expect(find.text(external), findsWidgets);
+      expect(Source.market.badgeLabel, market);
+      expect(Source.local.badgeLabel, external);
+      expect(Source.development.badgeLabel, startsWith('$external · '));
       expect(find.text(tr('账户与商店')), findsOneWidget);
       expect(find.text(tr('撤销')), findsWidgets);
       expect(find.text('测试存档'), findsNWidgets(2));

@@ -254,7 +254,11 @@ extension _Views on _HomeState {
           ),
           const Divider(),
           gap(8),
-          nav(tr('账户与商店'), Icons.account_circle_outlined, openAccount),
+          nav(
+            tr('账户与商店'),
+            Icons.account_circle_outlined,
+            () => openAccount(sync: true),
+          ),
           nav(tr('备份与回收站'), Icons.restore_rounded, history),
           nav(tr('游戏目录'), Icons.folder_open_outlined, settings),
           hint(
@@ -477,32 +481,57 @@ extension _Views on _HomeState {
     );
   }
 
-  Widget libraryPane(bool slim) {
-    final list = groups.list;
-    final nHidden = list.where((m) => m.hidden(prefs.hidden)).length;
+  Widget libraryPane(bool slim, List<Mod> list, ModVisibility visibility) {
+    final nHidden = visibility.entries.length;
     final q = search.text.toLowerCase().trim();
 
     final origin = filter > 0 && filter <= ModOrigin.values.length
         ? ModOrigin.values[filter - 1]
         : null;
-    final rows = list.where((m) {
-      if (m.hidden(prefs.hidden) != hiddenView) return false;
-      if (origin != null && m.origin != origin) return false;
-      if (filter == ModOrigin.values.length + 1 && !m.used(draft)) return false;
-      if (category != null && m.category(prefs.categories) != category) {
+    bool matchesFilters(Mod? m) {
+      if (origin != null &&
+          (m == null ? origin != ModOrigin.marketplace : m.origin != origin)) {
         return false;
       }
-      return m.matchesSearch(q, prefs.categories);
-    }).toList();
+      if (filter == ModOrigin.values.length + 1 &&
+          (m == null || !m.used(draft))) {
+        return false;
+      }
+      if (category != null && m?.category(prefs.categories) != category) {
+        return false;
+      }
+      return true;
+    }
+
+    final hiddenRows = hiddenView
+        ? visibility.entries
+              .where(
+                (entry) =>
+                    matchesFilters(entry.local) &&
+                    entry.matches(q, prefs.categories),
+              )
+              .toList()
+        : <HiddenEntry>[];
+    final rows = list
+        .where(
+          (m) =>
+              !m.hidden(visibility.hidden) &&
+              matchesFilters(m) &&
+              m.matchesSearch(q, prefs.categories),
+        )
+        .toList();
     if (largestFirst) {
-      rows.sort(
-        (a, b) => (b.bytes(sizes) ?? -1).compareTo(a.bytes(sizes) ?? -1),
-      );
+      SizeOrder.largest.sort(hiddenRows, _hiddenBytes);
+      SizeOrder.largest.sort(rows, (m) => m.bytes(sizes));
     }
     final pad = slim ? 11.0 : 16.0;
     final labels = {...categories, ...prefs.categories.values};
-    final measured = rows.where((x) => x.bytes(sizes) != null);
-    final total = measured.fold<int>(0, (n, m) => n + m.bytes(sizes)!);
+    final amounts = hiddenView
+        ? hiddenRows.map(_hiddenBytes)
+        : rows.map((m) => m.bytes(sizes));
+    final length = hiddenView ? hiddenRows.length : rows.length;
+    final measured = amounts.whereType<int>().toList();
+    final total = measured.fold<int>(0, (n, bytes) => n + bytes);
     return Container(
       decoration: box(panel, border: edge, radius: 15),
       child: Column(
@@ -518,11 +547,11 @@ extension _Views on _HomeState {
                       children: [
                         txt(hiddenView ? tr('已隐藏') : tr('模组库'), 17, ink, heavy),
                         gap(8),
-                        count(rows.length),
+                        count(length),
                         if (!slim && measured.isNotEmpty) ...[
                           gap(9),
                           txt(
-                            '${measured.length < rows.length ? '≥ ' : ''}${sizeText(total)}',
+                            '${measured.length < length ? '≥ ' : ''}${sizeText(total)}',
                             12,
                             muted,
                           ),
@@ -700,43 +729,11 @@ extension _Views on _HomeState {
                   ),
                 ),
                 gap(7),
-                Tap(
-                  Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 5,
-                      vertical: 7,
-                    ),
-                    child: Row(
-                      children: [
-                        sym(
-                          hiddenView
-                              ? Icons.visibility_rounded
-                              : Icons.visibility_off_outlined,
-                          16,
-                          hiddenView ? accent : muted,
-                        ),
-                        gap(4),
-                        txt(
-                          hiddenView
-                              ? tr('返回')
-                              : slim
-                              ? '$nHidden'
-                              : tr("已隐藏 {0}", [nHidden]),
-                          12,
-                          hiddenView ? accent : muted,
-                          med,
-                        ),
-                      ],
-                    ),
-                  ),
-                  () {
-                    final next = !hiddenView;
-                    resetFilter();
-                    repaint(() => hiddenView = next);
-                  },
-                  tip: hiddenView ? tr('返回模组库') : tr('查看已隐藏的模组'),
-                  fill: hiddenView ? accentPanel : Colors.transparent,
-                ),
+                hiddenToggle(hiddenView, nHidden, slim, tr('返回模组库'), () {
+                  final next = !hiddenView;
+                  resetFilter();
+                  repaint(() => hiddenView = next);
+                }),
               ],
             ),
           ),
@@ -761,13 +758,13 @@ extension _Views on _HomeState {
             ),
           const Divider(),
           Expanded(
-            child: rows.isEmpty
+            child: hiddenView
+                ? _hiddenList(hiddenRows, account: false, slim: slim)
+                : rows.isEmpty
                 ? empty(
                     Icons.inventory_2_outlined,
-                    hiddenView ? tr('没有符合条件的隐藏模组') : tr('暂无匹配的模组'),
-                    hiddenView
-                        ? tr('隐藏不影响世界中的启用状态。')
-                        : origin == ModOrigin.marketplace
+                    tr('暂无匹配的模组'),
+                    origin == ModOrigin.marketplace
                         ? tr('本机暂无匹配的商城包。可在「账户与商店 → 我的库」查看未下载的模组。')
                         : tr('试试其他分类，或拖入模组安装包。'),
                   )
@@ -816,6 +813,8 @@ extension _Views on _HomeState {
       ? '…'
       : sizeText(sizes[x.path]);
   Widget modRow(Mod mod, bool slim, {bool account = false}) {
+    final hidden = account ? _accountHidden : hiddenView;
+    final bytes = account ? mod.bytes(sizes) : null;
     final enabled = mod.active(draft);
     final partial = !enabled && mod.used(draft);
     final fg = enabled
@@ -902,9 +901,14 @@ extension _Views on _HomeState {
             ),
             gap(6),
             if (account) ...[
-              txt(sizeText(mod.bytes(sizes)), 13, diamond, med),
+              txt(
+                bytes == null ? tr('大小未知') : libraryMB(bytes),
+                13,
+                diamond,
+                med,
+              ),
               gap(16),
-              if (mod.canUninstall)
+              if (!hidden && mod.canUninstall)
                 square(
                   Icons.delete_outline_rounded,
                   tr('移入回收站'),
@@ -912,7 +916,7 @@ extension _Views on _HomeState {
                 ),
               gap(9),
             ],
-            if (hiddenView && !account)
+            if (hidden)
               square(
                 Icons.visibility_rounded,
                 tr('取消隐藏'),
@@ -956,13 +960,20 @@ extension _Views on _HomeState {
                     mod.source == Source.market ? tr('在库中查看') : tr('更新或覆盖安装'),
                     diamond,
                   ),
+                if (canShareMod(library, mod))
+                  (
+                    'share',
+                    Icons.drive_file_move_outlined,
+                    shareLabel(mod),
+                    diamond,
+                  ),
                 ('category', Icons.sell_outlined, tr('设置分类'), ink),
                 (
                   'hide',
-                  hiddenView && !account
+                  hidden
                       ? Icons.visibility_outlined
                       : Icons.visibility_off_outlined,
-                  hiddenView && !account ? tr('取消隐藏') : tr('隐藏模组'),
+                  hidden ? tr('取消隐藏') : tr('隐藏模组'),
                   ink,
                 ),
                 for (final p in mod.parts.resourcesFirst)
@@ -982,6 +993,8 @@ extension _Views on _HomeState {
                     details(mod);
                   case 'replace':
                     changeMod(mod);
+                  case 'share':
+                    shareMod(mod);
                   case 'category':
                     chooseCategory(mod);
                   case 'hide':
@@ -1000,17 +1013,16 @@ extension _Views on _HomeState {
     );
   }
 
-  Widget orderPane(bool slim) {
-    final mods = groups;
+  Widget orderPane(bool slim, Mods mods, Set<String> hidden) {
     final primary = draft[orderKind].isNotEmpty || draft.length == 0
         ? orderKind
         : (orderKind == Kind.resource ? Kind.behavior : Kind.resource);
-    final visible = mods.visibleOrder(draft, primary, prefs.hidden);
+    final visible = mods.visibleOrder(draft, primary, hidden);
     final total = draft[primary].length;
     final missing = total - visible.length;
     final pad = slim ? 11.0 : 16.0;
     void move(int from, int dest) {
-      repaint(() => mods.reorder(draft, primary, from, dest, prefs.hidden));
+      repaint(() => mods.reorder(draft, primary, from, dest, hidden));
     }
 
     Widget usage(Kind k) {
@@ -1148,8 +1160,12 @@ extension _Views on _HomeState {
                       final pack =
                           m.part(primary) ??
                           library.lookup(primary, draft[primary][row.index]);
-                      final subtitle =
-                          '${m.active(draft) ? m.type : tr('配套未启用')} · ${m.badgeLabel} · ${spaceOf(pack)}';
+                      final active = m.active(draft);
+                      final subtitle = [
+                        if (!active) tr('配套未启用') else if (!m.pair) m.type,
+                        m.badgeLabel,
+                        spaceOf(pack),
+                      ].join(' · ');
                       return Padding(
                         key: ValueKey((primary, m.key)),
                         padding: const EdgeInsets.only(bottom: 7),
@@ -1215,8 +1231,7 @@ extension _Views on _HomeState {
                                           txt(
                                             subtitle,
                                             11.5,
-                                            m.active(draft) &&
-                                                    m.source != Source.unknown
+                                            active && m.source != Source.unknown
                                                 ? muted
                                                 : peach,
                                           ),

@@ -447,3 +447,38 @@ Widget note(String str, {Color color = muted}) =>
 String stamp(DateTime time) =>
     '${time.year}.${two(time.month)}.${two(time.day)}  ${two(time.hour)}:${two(time.minute)}';
 String two(int value) => value.toString().padLeft(2, '0');
+
+Widget hiddenToggle(
+  bool hiddenView,
+  int nHidden,
+  bool slim,
+  String backTip,
+  VoidCallback onTap,
+) => Tap(
+  Padding(
+    padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 7),
+    child: Row(
+      children: [
+        sym(
+          hiddenView ? Icons.visibility_rounded : Icons.visibility_off_outlined,
+          16,
+          hiddenView ? accent : muted,
+        ),
+        gap(4),
+        txt(
+          hiddenView
+              ? tr('返回')
+              : slim
+              ? '$nHidden'
+              : tr("已隐藏 {0}", [nHidden]),
+          12,
+          hiddenView ? accent : muted,
+          med,
+        ),
+      ],
+    ),
+  ),
+  onTap,
+  tip: hiddenView ? backTip : tr('查看已隐藏的模组'),
+  fill: hiddenView ? accentPanel : Colors.transparent,
+);

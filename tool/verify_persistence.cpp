@@ -9,7 +9,7 @@ const std::string profile = "abcdabcd12341234", other = "abcdabcd12341235";
 const std::string client="12345678-1234-1234-1234-123456789abc";
 const std::string fakeToken = "synthetic-refresh-value";
 const std::string fakeTitle = "synthetic-private-inventory";
-int renewCount = 0;
+int renewCount = 0, inventoryCount = 0;
 bool unauthorized = false, revoked = false, offline = false;
 void check(bool condition) { if (!condition) throw std::runtime_error("account persistence check failed"); }
 
@@ -25,16 +25,24 @@ sdk::Result<sdk::InventoryLogin> RenewTest(const std::string& token,const sdk::C
   cfg.onRenewal(fakeToken+std::to_string(++renewCount),1800);
   return sdk::InventoryLogin{"测试账号",{},std::string(64,'a')};
 }
-sdk::Result<sdk::Inventory> InventoryTest(const sdk::Session&,std::stop_token) {
+sdk::Result<sdk::Inventory> InventoryTest(const sdk::Session&,std::stop_token,const sdk::Inventory* previous) {
+  if (previous) {
+    check(previous->purchases.size()==1 && !previous->purchases[0].files.empty());
+    auto result=*previous;
+    result.reusedIds={"demo"};
+    return result;
+  }
+  ++inventoryCount;
   if (unauthorized) { unauthorized=false; return std::unexpected("Minecraft inventory failed (HTTP 401)"); }
   sdk::Purchase test{.id="demo",.packIds={"a","b"},.name=fakeTitle,.type="addon",.listed=true};
+  test.imageUrl="https://content2.prod.catalog.playfab.com/cover.png?sig=never-save";
   test.identities.push_back({"11111111-1111-1111-1111-111111111111","resourcepack","1.0.22"});
   test.files.push_back({"https://example.invalid/secret.mcaddon?sig=never-save"});
   return sdk::Inventory{0,{test}};
 }
 Json Run(Bridge& b, const std::string& cmd) {
   auto view = b.Call(cmd,client,"1.26.71");
-  for (int attempt=0;attempt<500 && view.at("phase")!="done" && view.at("phase")!="error";++attempt) {
+  for (int attempt=0;attempt<500 && view.at("phase")!="done" && view.at("phase")!="unchanged" && view.at("phase")!="ready" && view.at("phase")!="error";++attempt) {
     std::this_thread::sleep_for(std::chrono::milliseconds(10));
     view=b.Call("state","","");
   }
@@ -54,6 +62,9 @@ void Tests(const std::filesystem::path& root) {
     check(view.at("cacheScope")==std::string(64,'a'));
     check(view.at("renewIn")<=3300 && view.at("renewIn")>3200);
     check(view.at("purchases").at(0).at("files").size()==1);
+    check(view.at("purchases").at(0).at("thumbnail").get<std::string>().ends_with("cover.png?sig=never-save"));
+    const auto unchanged=Run(first,"check");
+    check(unchanged.at("phase")=="unchanged" && !unchanged.contains("purchases") && inventoryCount==1);
     first.Clear();
   }
   check(std::filesystem::exists(file));
@@ -68,10 +79,15 @@ void Tests(const std::filesystem::path& root) {
     auto saved=second.Call("attach",profile,"");
     check(saved.at("phase")=="cached" && saved.at("purchases").at(0).at("name")==fakeTitle);
     check(!saved.contains("cacheScope"));
+    check(!saved.at("purchases").at(0).contains("thumbnail"));
     check(!saved.at("purchases").at(0).contains("files") && saved.dump().find(fakeToken)==std::string::npos);
     check(saved.at("purchases").at(0).at("packIdentity").at(0).at("version")=="1.0.22");
-    auto fresh=Run(second,"renew");
-    check(fresh.at("phase")=="done" && vault.Read(profile)->refresh==fakeToken+"1");
+    auto fresh=Run(second,"renewSession");
+    check(fresh.at("phase")=="ready" && vault.Read(profile)->refresh==fakeToken+"1");
+    check(!fresh.contains("purchases") && inventoryCount==1);
+    check(Run(second,"check").at("phase")=="done" && inventoryCount==2);
+    check(Run(second,"check").at("phase")=="unchanged" && inventoryCount==2);
+    check(Run(second,"sync").at("phase")=="done" && inventoryCount==3);
     unauthorized=true;
     check(Run(second,"sync").at("phase")=="done" && renewCount==2);
     check(vault.Read(profile)->refresh==fakeToken+"2");

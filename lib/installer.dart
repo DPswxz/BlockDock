@@ -1,8 +1,10 @@
 import 'i18n.dart';
 
+import 'dart:convert' show jsonEncode, utf8;
 import 'dart:io';
 
 import 'package:archive/archive_io.dart';
+import 'package:crypto/crypto.dart' show sha256;
 import 'package:path/path.dart' as p;
 
 import 'model.dart';
@@ -11,6 +13,7 @@ import 'storage.dart';
 export 'trash.dart' show TrashItem, RemovalPlan;
 part 'replacement.dart';
 part 'catalog_plan.dart';
+part 'sharing.dart';
 
 const _mb = 1024 * 1024;
 String _component(String s) {

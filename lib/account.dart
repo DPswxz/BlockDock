@@ -6,37 +6,103 @@ enum _ShelfTab { library, installed }
 Shelf _readShelf((Layout, Preferences, Library) args) =>
     Shelf.scan(args.$1, args.$2, const [], args.$3);
 
+(StoreStamp?, bool) _checkFiles((Layout, String?, String) args) =>
+    (libraryStamp(args.$1, args.$2, args.$3), gameRunning());
+
 CacheUsage _clearDownloads(String home) => DownloadCache(home).clear();
 
 extension _Account on _HomeState {
-  Future<void> openAccount() async {
+  // 侧栏入口与刷新按钮负责同步。页内导航和查看单个商品只使用当前快照。
+  Future<void> openAccount({bool sync = false}) async {
+    if (market.hasList) _bindSizeCache(layout?.key);
     if (showAccount) {
       selectShelf(_ShelfTab.library);
-      return;
+    } else {
+      repaint(() {
+        showAccount = true;
+        _accountHidden = false;
+        shelfTab = _ShelfTab.library;
+        installedOrigin = null;
+        offerFilter = AccountFilter.mods;
+        accountSearch.clear();
+      });
     }
-    repaint(() {
-      showAccount = true;
-      shelfTab = _ShelfTab.library;
-      installedOrigin = null;
-      offerFilter = AccountFilter.mods;
-      shelf = Shelf.empty;
-      accountSearch.clear();
-    });
-    await refreshShelf(online: true);
+    if (sync) await _compareShelf();
   }
 
-  // 先核对本机版本，再同步同一游戏目录的商城清单。已有登录或续期任务时复用其结果。
-  Future<void> refreshShelf({bool online = false, bool report = false}) async {
+  Future<void> _compareShelf() async {
+    if (_comparingLocal || busy != null) return;
+    _comparingLocal = true;
+    final base = layout;
+    final source = library;
+    final previous = _localStamp;
+    bool current() =>
+        mounted &&
+        showAccount &&
+        busy == null &&
+        identical(library, source) &&
+        identical(base, layout);
+    try {
+      if (base != null) {
+        final (stamp, running) = await _compute(_checkFiles, (
+          base,
+          world?.path,
+          prefs.trashRoot(base),
+        ));
+        if (!current()) return;
+        if (stamp == null || previous == null || !mapEquals(previous, stamp)) {
+          // 保留未应用的调整。外部文件有改动才重建本机索引。
+          await work(
+            tr('刷新模组列表'),
+            () => refresh(keep: true, keepFilters: true, incremental: true),
+          );
+          if (!mounted ||
+              !showAccount ||
+              layout?.key != base.key ||
+              identical(library, source) ||
+              busy != null) {
+            return;
+          }
+          _pendingSizes = market.phase == 'done';
+        } else {
+          if (running != playing) repaint(() => playing = running);
+          if (identical(shelf, Shelf.empty)) {
+            // 初次进入仅补读取回收站，沿用启动时已经读过的世界、包和容量。
+            final index = await _compute(_readShelf, (base, prefs, source));
+            if (!current()) return;
+            repaint(() => shelf = index);
+            if (index.restorable.isNotEmpty || templates.isNotEmpty) {
+              unawaited(measurePacks(previous: previous));
+            }
+          }
+        }
+      }
+      if (_pendingSizes && market.phase == 'done') {
+        _pendingSizes = false;
+        unawaited(prepareOfferSizes());
+      }
+      if (market.canRefreshLibrary) {
+        _reportUpdates = false;
+        await market.refresh(compare: true);
+      }
+    } catch (e) {
+      if (current()) await message(tr('操作未完成'), e.toString());
+    } finally {
+      _comparingLocal = false;
+    }
+  }
+
+  Future<void> refreshShelf({bool report = false}) async {
     final key = layout?.key;
-    final sync = online && market.canRefreshLibrary;
+    final sync = market.canRefreshLibrary;
     await work(tr('刷新模组列表'), () async {
       await refresh(keep: true, keepFilters: true);
       if (!mounted || layout?.key != key) return;
-      if (sync && market.canRefreshLibrary) {
+      if (market.rateLimited) {
+        flash(tr('商城请求受限，已暂停同步 5 分钟（HTTP 429）。'));
+      } else if (sync && market.canRefreshLibrary) {
         _reportUpdates = report && inLibrary;
         await market.refresh();
-      } else if (online && market.phase == 'done') {
-        unawaited(checkVisibleLinks());
       }
     });
   }
@@ -211,7 +277,7 @@ extension _Account on _HomeState {
                       tr('浏览商城'),
                       Icons.storefront_outlined,
                       () => accountPage('marketplace'),
-                      tip: tr('使用默认浏览器打开 Minecraft 中文商城'),
+                      tip: tr('使用默认浏览器打开 dpswxz.com/bedrock'),
                     ),
                   ),
                   if (_showSignOut) ...[
@@ -254,31 +320,82 @@ extension _Account on _HomeState {
     );
   }
 
+  ModVisibility _visibility(List<Mod> local, [List<OfferMatch>? offers]) =>
+      ModVisibility(local, offers ?? _accountMatches(local), prefs.hidden);
+
+  int? _hiddenBytes(HiddenEntry row) =>
+      row.local?.bytes(sizes) ??
+      (row.item == null ? null : _capacity(row.item!)?.bytes);
+
+  Widget _hiddenList(
+    List<HiddenEntry> rows, {
+    required bool account,
+    required bool slim,
+  }) {
+    if (rows.isEmpty) {
+      return empty(
+        Icons.visibility_off_outlined,
+        tr('没有符合条件的隐藏模组'),
+        tr('隐藏不影响世界中的启用状态。'),
+      );
+    }
+    return ListView.separated(
+      controller: account ? accountScroll : libraryScroll,
+      padding: EdgeInsets.symmetric(horizontal: account ? 12 : 7, vertical: 4),
+      itemCount: rows.length,
+      separatorBuilder: (_, _) => const Divider(),
+      itemBuilder: (_, i) {
+        final entry = rows[i];
+        final local = entry.local;
+        final item = entry.item;
+        if (local != null && (!account || !inLibrary || item == null)) {
+          return modRow(local, slim, account: account);
+        }
+        return offerRow(item!, _capacity(item), hidden: true);
+      },
+    );
+  }
+
   Widget accountCenter(bool slim) {
     final narrow = slim || MediaQuery.sizeOf(context).height < 680;
-    final installed = groups.list
-        .where((m) => m.origin != null && !m.hidden(prefs.hidden))
+    final mods = groups.list;
+    final all = _accountMatches(mods).toList();
+    final visibility = _visibility(mods, all);
+    final installed = mods
+        .where((m) => m.origin != null && !m.hidden(visibility.hidden))
         .toList();
     final q = accountSearch.text.trim().toLowerCase();
-    final catalog = inLibrary && market.hasList
-        ? _accountMatches().toList()
-        : const <OfferMatch>[];
-    final groupSize = catalog
-        .where((row) => row.inOther == (offerFilter == AccountFilter.other))
-        .length;
-    bool matches(Mod m) => m.matchesSearch(q, prefs.categories);
+    final nHidden = visibility.entries.length;
+    final hiddenRows = _accountHidden
+        ? visibility.entries
+              .where((entry) => entry.matches(q, prefs.categories))
+              .toList()
+        : <HiddenEntry>[];
+    _accountOrder.sort(hiddenRows, _hiddenBytes);
+    final matches = all
+        .where((row) => !row.hidden(visibility.hidden) && row.matches(q))
+        .toList();
+    final updates = matches.where(AccountFilter.updates.accepts).length;
+    final rows = matches.where(offerFilter.accepts).toList();
+    final amounts = {for (final row in rows) row: _capacity(row)};
+    _accountOrder.sort(rows, (row) => amounts[row]?.bytes);
+    final groupSize = _accountHidden ? hiddenRows.length : rows.length;
     final selected = installed
         .where(
           (m) =>
               (installedOrigin == null || installedOrigin == m.origin) &&
-              matches(m),
+              m.matchesSearch(q, prefs.categories),
         )
         .toList();
-    final total = selected.map((m) => m.bytes(sizes));
-    final sum =
-        selected.any((m) => m.parts.any((x) => !sizes.containsKey(x.path)))
-        ? tr('统计中')
-        : '${total.contains(null) ? '≥ ' : ''}${sizeText(total.fold<int>(0, (n, v) => n + (v ?? 0)))}';
+    _accountOrder.sort(selected, (m) => m.bytes(sizes));
+    final sum = totalMB(
+      _accountHidden
+          ? hiddenRows.map(_hiddenBytes)
+          : inLibrary
+          ? amounts.values.map((size) => size?.bytes)
+          : selected.map((m) => m.bytes(sizes)),
+    );
+    final sorted = _accountOrder != SizeOrder.normal;
     final pad = slim ? 12.0 : 18.0;
     final errors = [...library.warnings, ...shelf.warnings];
     return Column(
@@ -304,13 +421,19 @@ extension _Account on _HomeState {
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
                                     txt(
-                                      inLibrary ? tr('商城内容') : tr('模组'),
+                                      _accountHidden
+                                          ? tr('已隐藏')
+                                          : inLibrary
+                                          ? tr('商城内容')
+                                          : tr('模组'),
                                       16,
                                       ink,
                                       bold,
                                     ),
                                     gap(10),
-                                    if (!inLibrary)
+                                    if (_accountHidden)
+                                      badge(tr("{0} 项", [groupSize]), diamond)
+                                    else if (!inLibrary)
                                       badge(sum, diamond)
                                     else if (market.showingCache)
                                       badge(
@@ -324,6 +447,16 @@ extension _Account on _HomeState {
                                         market.loading ? tr('连接中') : tr('未连接'),
                                         peach,
                                       ),
+                                    if (_accountHidden ||
+                                        (inLibrary && market.hasList)) ...[
+                                      gap(7),
+                                      hint(
+                                        tr(
+                                          '当前列表合计。已安装按本机占用，未安装按整套下载量。≥ 表示只统计了已知大小。',
+                                        ),
+                                        txt(sum, 12, diamond, bold),
+                                      ),
+                                    ],
                                   ],
                                 ),
                               ),
@@ -358,7 +491,7 @@ extension _Account on _HomeState {
                       action(
                         tr('刷新'),
                         Icons.sync_rounded,
-                        () => refreshShelf(online: true, report: true),
+                        () => refreshShelf(report: true),
                         loading: market.loading && market.hasList,
                         quiet: true,
                         height: 33,
@@ -432,11 +565,59 @@ extension _Account on _HomeState {
                           ),
                         ),
                       ),
+                      if (!inLibrary ||
+                          market.hasList ||
+                          nHidden > 0 ||
+                          _accountHidden) ...[
+                        gap(7),
+                        square(
+                          switch (_accountOrder) {
+                            SizeOrder.normal => Icons.sort_rounded,
+                            SizeOrder.largest => Icons.arrow_downward_rounded,
+                            SizeOrder.smallest => Icons.arrow_upward_rounded,
+                          },
+                          switch (_accountOrder) {
+                            SizeOrder.normal => tr('按容量从大到小'),
+                            SizeOrder.largest => tr('按容量从小到大'),
+                            SizeOrder.smallest => tr('恢复默认排序'),
+                          },
+                          () {
+                            top(accountScroll);
+                            repaint(() => _accountOrder = _accountOrder.next);
+                          },
+                          size: 34,
+                          fill: sorted ? accentPanel : tile,
+                          color: sorted ? accent : muted,
+                        ),
+                        gap(7),
+                        hiddenToggle(
+                          _accountHidden,
+                          nHidden,
+                          narrow,
+                          inLibrary ? tr('返回我的库') : tr('返回已安装'),
+                          () {
+                            top(accountScroll);
+                            repaint(() {
+                              _accountHidden = !_accountHidden;
+                              accountSearch.clear();
+                              installedOrigin = null;
+                              offerFilter = AccountFilter.mods;
+                              _reportUpdates = false;
+                            });
+                          },
+                        ),
+                      ],
                     ],
                   ),
                 ),
-                if (inLibrary)
-                  Expanded(child: cloudBody(q, catalog))
+                if (_accountHidden) ...[
+                  gap(12),
+                  const Divider(),
+                  Expanded(
+                    child: _hiddenList(hiddenRows, account: true, slim: false),
+                  ),
+                ] else if (inLibrary)
+                  Expanded(child: cloudBody(q, rows, amounts, updates))
                 else ...[
                   Padding(
                     padding: EdgeInsets.fromLTRB(pad, 12, pad, 12),
@@ -465,7 +646,7 @@ extension _Account on _HomeState {
                         gap(7),
                         Expanded(
                           child: txt(
-                            tr('官方含免费和订阅内容。第三方含共享包、开发包及世界内的普通模组。'),
+                            tr('市场包括免费和订阅内容。外部包括共享包、开发包及世界内的普通模组。'),
                             12,
                             muted,
                           ),

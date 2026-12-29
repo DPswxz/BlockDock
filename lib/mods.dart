@@ -68,7 +68,7 @@ class Mod {
   String get id => main.id;
   Source get source => main.source;
   // 世界目录只说明存放位置。整套都在该存档内，且没有商城保护标记时，
-  // 在本机列表按第三方展示。文件读写仍按原来的存档范围处理。
+  // 在本机列表按外部展示。文件读写仍按原来的存档范围处理。
   ModOrigin? get origin {
     if (source != Source.world) return source.origin;
     return parts.every(
@@ -80,8 +80,9 @@ class Mod {
 
   String get badgeLabel =>
       source == Source.world ? location : source.badgeLabel;
-  String get location =>
-      origin == null ? source.label : '${origin!.label} · ${source.label}';
+  String get location => origin == null || source == Source.market
+      ? source.label
+      : '${origin!.label} · ${source.label}';
   bool matchesSearch(String query, Map<String, String> custom) =>
       query.isEmpty ||
       parts.any(

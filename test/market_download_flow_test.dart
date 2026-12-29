@@ -33,6 +33,7 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
 
     var longList = false;
+    var queries = 0;
     var length = 59436530;
     var listed = '1.0.19', actual = '1.0.19';
     const host = 'https://content2.prod.catalog.playfab.com';
@@ -47,6 +48,10 @@ void main() {
       call,
     ) async {
       if (call.method != 'marketplace') return null;
+      if (call.arguments.first == 'renewSession') {
+        return jsonEncode({'phase': 'ready', 'saved': true, 'renewable': true});
+      }
+      if (['sync', 'check', 'renew'].contains(call.arguments.first)) queries++;
       final attach = call.arguments.first == 'attach';
       return jsonEncode({
         'phase': attach ? 'cached' : 'done',
@@ -120,18 +125,17 @@ void main() {
         },
       ),
     );
-    Future<void> waitFor(String label) async {
-      for (
-        var n = 0;
-        n < 145 && find.text(label).hitTestable().evaluate().isEmpty;
-        n++
-      ) {
+    Future<void> waitFor(String label, {bool notice = false}) async {
+      // 成功提示只显示，不应接收点击。其余控件仍等待可操作。
+      final target = notice ? find.text(label) : find.text(label).hitTestable();
+      for (var n = 0; n < 145 && target.evaluate().isEmpty; n++) {
         await tester.runAsync(
           () => Future<void>.delayed(const Duration(milliseconds: 55)),
         );
         await tester.pump(const Duration(milliseconds: 60));
       }
-      expect(find.text(label), findsWidgets, reason: '当前对话框应进入 $label');
+      expect(target, findsWidgets, reason: '当前界面应显示 $label');
+      if (notice) expect(target.hitTestable(), findsNothing);
       await tester.pump(const Duration(milliseconds: 350));
     }
 
@@ -150,7 +154,8 @@ void main() {
     await waitFor('示例存档');
     await tap('账户与商店');
     await waitFor('下载并安装');
-    // 在外部启动游戏、下载商城包再返回，即使未点击方块仓的游戏入口也会刷新。
+    // 外部装入和移除模组。切回窗口不刷新，点侧栏只更新本机文件。
+    expect(queries, 1);
     void switchWindow(AppLifecycleState state) =>
         tester.binding.handleAppLifecycleStateChanged(state);
     switchWindow(AppLifecycleState.inactive);
@@ -165,13 +170,23 @@ void main() {
     );
     saveJson(gameManifest, fromGame);
     switchWindow(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(find.text('下载并安装'), findsOneWidget);
+    expect(find.text('本机详情'), findsNothing);
+    await tap('账户与商店');
     await waitFor('本机详情');
+    expect(queries, 1);
     expect(find.text('下载并安装'), findsNothing);
     expect(downloads, isEmpty);
     switchWindow(AppLifecycleState.inactive);
     File(gameManifest).deleteSync();
     switchWindow(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(find.text('本机详情'), findsOneWidget);
+    expect(find.text('下载并安装'), findsNothing);
+    await tap('账户与商店');
     await waitFor('下载并安装');
+    expect(queries, 1);
     expect(find.text('本机详情'), findsNothing);
     expect(downloads, isEmpty);
     await tap('下载并安装');
@@ -216,7 +231,7 @@ void main() {
     expect(find.textContaining('使用中的世界  ·  示例存档'), findsOneWidget);
     expect(downloads, hasLength(1));
     await tap('确认下载并更新');
-    await waitFor('「模拟视觉包 2.2」已更新');
+    await waitFor('「模拟视觉包 2.2」已更新', notice: true);
     expect(downloads, hasLength(2));
     expect(layout.scan(null).packs.single.version, listed);
     expect(World.read(path).config[Kind.resource].single.version, listed);
@@ -228,7 +243,7 @@ void main() {
     expect(find.textContaining('本次下载 0 B'), findsOneWidget);
     expect(downloads, hasLength(2));
     await tap('确认从缓存覆盖');
-    await waitFor('「模拟视觉包 2.2」已安装');
+    await waitFor('「模拟视觉包 2.2」已安装', notice: true);
     expect(TrashItem.list(layout, prefs), hasLength(2));
     expect(downloads, hasLength(2));
 
@@ -258,7 +273,7 @@ void main() {
     expect(find.textContaining('3 个文件'), findsOneWidget);
     await tap('清空缓存');
     await tap('确认清空');
-    await waitFor('已清空下载缓存');
+    await waitFor('已清空下载缓存', notice: true);
     expect(layout.scan(null).packs.single.version, '1.0.20');
     expect(TrashItem.list(layout, prefs), hasLength(2));
     expect(

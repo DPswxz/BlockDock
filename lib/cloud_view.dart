@@ -2,16 +2,16 @@ part of 'main.dart';
 
 extension _CloudView on _HomeState {
   void selectShelf(_ShelfTab value) {
+    // 页内切换复用已有清单，重复点击时保留搜索、筛选和滚动位置。
+    if (shelfTab == value) return;
     _showShelf(value);
-    if (inLibrary && market.canRefreshLibrary) {
-      unawaited(refreshShelf(online: true));
-    }
   }
 
   void _showShelf(_ShelfTab value) {
     top(accountScroll);
     repaint(() {
       shelfTab = value;
+      _accountHidden = false;
       _reportUpdates = false;
       installedOrigin = null;
       accountSearch.clear();
@@ -27,9 +27,16 @@ extension _CloudView on _HomeState {
     )) {
       return;
     }
+    final scope = market.scope;
+    if (scope != null) {
+      (_covers ?? OfferCovers(prefs.home, scope)).dispose(clear: true);
+      _covers = null;
+    }
     await market.logout();
+    _sizeCache?.clear();
     if (mounted) {
       repaint(() {
+        _accountHidden = false;
         accountSearch.clear();
         offerFilter = AccountFilter.mods;
       });
@@ -300,9 +307,9 @@ extension _CloudView on _HomeState {
                           ),
                       ] else if (market.connected || market.renewable) ...[
                         action(
-                          tr('重新同步'),
+                          tr('刷新'),
                           Icons.sync,
-                          market.refresh,
+                          () => refreshShelf(report: true),
                           primary: true,
                         ),
                       ] else ...[
@@ -334,24 +341,24 @@ extension _CloudView on _HomeState {
     );
   }
 
-  Iterable<OfferMatch> _accountMatches() {
+  Iterable<OfferMatch> _accountMatches([List<Mod>? local]) {
     final index = OfferIndex(
-      groups.list,
+      local ?? groups.list,
       shelf.restorable,
-      prefs.hidden,
+      const <String>{},
       templates: templates,
-      scanned: _storeStamp != null && library.warnings.isEmpty,
+      scanned: _storeScanned && library.warnings.isEmpty,
     );
     return index.catalog(market);
   }
 
-  Widget cloudBody(String q, List<OfferMatch> catalog) {
-    if (!market.hasList) {
-      return cloudStatus();
-    }
-    final matches = catalog.where((x) => x.matches(q)).toList();
-    final updates = matches.where(AccountFilter.updates.accepts).length;
-    final rows = matches.where(offerFilter.accepts).toList();
+  Widget cloudBody(
+    String q,
+    List<OfferMatch> rows,
+    Map<OfferMatch, OfferSize?> amounts,
+    int updates,
+  ) {
+    if (!market.hasList) return cloudStatus();
     final filters = [
       for (final f in AccountFilter.values)
         if (f != AccountFilter.updates || updates > 0 || offerFilter == f) f,
@@ -362,6 +369,8 @@ extension _CloudView on _HomeState {
         ? _reportUpdates
               ? tr('正在检查更新…')
               : tr('正在同步库…')
+        : _waitingForSizes
+        ? tr('正在读取模组容量…')
         : nativeText(market.notice);
     return Column(
       children: [
@@ -369,22 +378,28 @@ extension _CloudView on _HomeState {
           padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 10),
           child: Row(
             children: [
-              tabs(
-                [
-                  for (final f in filters)
-                    if (f == AccountFilter.updates && updates > 0)
-                      tr("可更新 {0}", [updates])
-                    else
-                      f.label,
-                ],
-                filters.indexOf(offerFilter),
-                (i) {
-                  top(accountScroll);
-                  repaint(() {
-                    offerFilter = filters[i];
-                    _reportUpdates = false;
-                  });
-                },
+              Flexible(
+                flex: 4,
+                child: fitLabel(
+                  tabs(
+                    [
+                      for (final f in filters)
+                        if (f == AccountFilter.updates && updates > 0)
+                          tr("可更新 {0}", [updates])
+                        else
+                          f.label,
+                    ],
+                    filters.indexOf(offerFilter),
+                    (i) {
+                      if (offerFilter == filters[i]) return;
+                      top(accountScroll);
+                      repaint(() {
+                        offerFilter = filters[i];
+                        _reportUpdates = false;
+                      });
+                    },
+                  ),
+                ),
               ),
               gap(9),
               // 手动检查的结果留在筛选栏，避免在小窗口遮住底部操作按钮。
@@ -445,14 +460,82 @@ extension _CloudView on _HomeState {
                   ),
                   itemCount: rows.length,
                   separatorBuilder: (_, _) => const Divider(),
-                  itemBuilder: (_, i) => offerRow(rows[i]),
+                  itemBuilder: (_, i) => offerRow(rows[i], amounts[rows[i]]),
                 ),
         ),
       ],
     );
   }
 
-  Widget offerRow(OfferMatch match) {
+  Widget _offerIcon(OfferMatch match, {required bool hidden}) {
+    final offer = match.offer;
+    final local = match.groups.firstOrNull ?? match.restorable?.mod;
+    if (local != null &&
+        (offer.bundle || local.parts.any((pack) => pack.icon != null))) {
+      return iconForMod(local, 45);
+    }
+    final template = match.localTemplate;
+    if (template != null) {
+      final path = p.join(template.path, 'pack_icon.png');
+      if (FileSystemEntity.typeSync(path, followLinks: false) ==
+              FileSystemEntityType.file &&
+          FileStat.statSync(path).size < 12 * 1024 * 1024) {
+        return art(path, 45, world: true);
+      }
+    }
+    final fallback = Container(
+      width: 45,
+      height: 45,
+      decoration: box(tile, border: edge),
+      child: sym(
+        offer.mod ? Icons.extension_outlined : Icons.inventory_2_outlined,
+        22,
+        diamond,
+      ),
+    );
+    final scope = market.scope;
+    if (scope == null || scope != (layout?.key ?? '0000000000000000')) {
+      return fallback;
+    }
+    final cache = _covers ??= OfferCovers(prefs.home, scope);
+    // 只由实际构建的列表行加载。换序或搜索后，旧请求不能串到其它商品。
+    return Builder(
+      key: ValueKey((scope, offer.id, offer.thumbnail?.hashCode)),
+      builder: (row) {
+        final future = cache.load(
+          offer,
+          online:
+              showAccount &&
+              !hidden &&
+              market.phase == 'done' &&
+              !market.rateLimited,
+          saved: market.saved,
+          wanted: () => row.mounted,
+        );
+        if (future == null) return fallback;
+        return FutureBuilder(
+          key: ObjectKey(future),
+          future: future,
+          builder: (context, snapshot) {
+            final bytes = snapshot.data;
+            if (bytes == null) return fallback;
+            return ClipRRect(
+              borderRadius: round(9),
+              child: Image.memory(
+                bytes,
+                width: 45,
+                height: 45,
+                fit: BoxFit.cover,
+                errorBuilder: (_, _, _) => fallback,
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
+  Widget offerRow(OfferMatch match, OfferSize? amount, {bool hidden = false}) {
     final o = match.offer;
     final first = match.groups.firstOrNull;
     final rest = match.restorable;
@@ -460,6 +543,7 @@ extension _CloudView on _HomeState {
     final reason = _blocker(match);
     final title = match.title;
     final showAction =
+        !hidden &&
         !summary &&
         rest == null &&
         !market.loading &&
@@ -469,7 +553,7 @@ extension _CloudView on _HomeState {
         match.hasUpdate ||
         match.status == CatalogStatus.older ||
         match.status == CatalogStatus.mixed;
-    final detailAction = !match.complete || o.template
+    final detailAction = hidden || !match.complete || o.template
         ? null
         : (BuildContext ctx) => action(
             reason != null
@@ -499,7 +583,7 @@ extension _CloudView on _HomeState {
           tr('未取得独立商品资料，暂时无法核对更新。'),
         if (o.type.isNotEmpty) tr("商品类型   {0}", [o.type]),
         if (!summary) tr("本机状态   {0}", [match.state.label]),
-        if (match.hasImports) tr('在「模组库 → 第三方」找到了相同包 ID。导入文件的版本和商城版本可能不同。'),
+        if (match.hasImports) tr('在「模组库 → 外部」找到了相同包 ID。导入文件的版本和商城版本可能不同。'),
         if (match.localTemplate != null)
           tr("本机模板目录   {0}", [match.localTemplate!.path]),
         if (o.skinIds.isNotEmpty) tr('附带的皮肤由基岩版管理，不参与模组下载和更新。'),
@@ -529,19 +613,7 @@ extension _CloudView on _HomeState {
         padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 13),
         child: Row(
           children: [
-            if (first != null || rest != null)
-              iconForMod(first ?? rest!.mod, 45)
-            else
-              Container(
-                width: 45,
-                height: 45,
-                decoration: box(tile, border: edge),
-                child: sym(
-                  o.mod ? Icons.extension_outlined : Icons.inventory_2_outlined,
-                  22,
-                  diamond,
-                ),
-              ),
+            _offerIcon(match, hidden: hidden),
             gap(12),
             Expanded(
               child: Column(
@@ -549,16 +621,57 @@ extension _CloudView on _HomeState {
                 children: [
                   hint(title, txt(title, 14, ink, bold)),
                   gap(6),
-                  txt(
-                    [
-                      match.label,
-                      if (match.creator.isNotEmpty) match.creator,
-                      if (!change && version.isNotEmpty) version,
-                      if (o.packIds.isNotEmpty)
-                        tr("{0} 个包", [o.packIds.length]),
-                    ].join('  ·  '),
-                    12,
-                    muted,
+                  Row(
+                    children: [
+                      Flexible(
+                        child: txt(
+                          [
+                            match.label,
+                            if (match.creator.isNotEmpty) match.creator,
+                            if (!change && version.isNotEmpty) version,
+                          ].join('  ·  '),
+                          12,
+                          muted,
+                        ),
+                      ),
+                      if (amount != null) ...[
+                        gap(9),
+                        hint(
+                          switch (amount.source) {
+                            SizeSource.local => tr('整套模组的本机占用'),
+                            SizeSource.removed => tr('回收站中的整套大小'),
+                            SizeSource.download => tr('整套下载量（含已缓存文件）'),
+                          },
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              sym(
+                                switch (amount.source) {
+                                  SizeSource.local => Icons.folder_outlined,
+                                  SizeSource.removed => Icons.restore_rounded,
+                                  SizeSource.download => Icons.download_rounded,
+                                },
+                                14,
+                                diamond,
+                              ),
+                              gap(3),
+                              txt(libraryMB(amount.bytes), 12, diamond, med),
+                            ],
+                          ),
+                        ),
+                      ] else if (o.mod || o.template) ...[
+                        gap(8),
+                        txt(
+                          _waitingForSizes &&
+                                  o.delivery.available &&
+                                  !match.complete
+                              ? tr('统计中')
+                              : tr('大小未知'),
+                          12,
+                          dim,
+                        ),
+                      ],
+                    ],
                   ),
                   if (change) ...[
                     gap(4),
@@ -581,70 +694,93 @@ extension _CloudView on _HomeState {
               ),
             ),
             gap(9),
-            if (match.state == MatchState.partial ||
-                match.state == MatchState.overlap) ...[
-              badge(match.state.label, peach),
-              gap(8),
-            ],
-            if (match.localTemplate != null)
-              action(
-                tr('打开模板目录'),
-                Icons.folder_outlined,
-                () => open(match.localTemplate!.path),
-                quiet: true,
+            if (hidden)
+              square(
+                Icons.visibility_rounded,
+                tr('取消隐藏'),
+                () => toggleHidden(title, match.visibilityIds),
+                color: accent,
               )
-            else if (rest != null)
-              action(
-                tr('一键恢复'),
-                Icons.restore_rounded,
-                () => reinstall(rest),
-                primary: true,
-              )
-            else if (first != null && match.groups.length == 1)
-              action(
-                tr('本机详情'),
-                Icons.folder_outlined,
-                () => details(first, extraAction: detailAction),
-                quiet: true,
-              )
-            else if (first != null)
-              action(
-                tr('详情'),
-                Icons.info_outline_rounded,
-                showItem,
-                quiet: true,
-              ),
-            if (showAction)
-              if (reason == null)
+            else ...[
+              if (match.state == MatchState.partial ||
+                  match.state == MatchState.overlap) ...[
+                badge(match.state.label, peach),
+                gap(8),
+              ],
+              if (match.localTemplate != null)
                 action(
-                  o.template
-                      ? tr('下载模板')
-                      : first == null
-                      ? tr('下载并安装')
-                      : match.hasUpdate
-                      ? tr('更新')
-                      : tr('核对文件'),
-                  first == null
-                      ? Icons.download_rounded
-                      : Icons.system_update_alt_rounded,
-                  () => _downloadOffer(match),
+                  tr('打开模板目录'),
+                  Icons.folder_outlined,
+                  () => open(match.localTemplate!.path),
+                  quiet: true,
+                )
+              else if (rest != null)
+                action(
+                  tr('一键恢复'),
+                  Icons.restore_rounded,
+                  () => reinstall(rest),
                   primary: true,
-                  tip: first == null
-                      ? tr('查看预计大小和版本，确认后再下载安装')
-                      : tr('先对比各包版本，确认后再下载'),
                 )
-              else if ((_linkChecks[o] ?? 0) < 0)
-                const SizedBox.square(
-                  dimension: 18,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              else
+              else if (first != null && match.groups.length == 1)
                 action(
-                  tr('下载方式'),
-                  Icons.download_rounded,
-                  () => _downloadOptions(match),
-                  tip: tr('查看下载条件和官方商品页'),
+                  tr('本机详情'),
+                  Icons.folder_outlined,
+                  () => details(first, extraAction: detailAction),
+                  quiet: true,
+                )
+              else if (first != null)
+                action(
+                  tr('详情'),
+                  Icons.info_outline_rounded,
+                  showItem,
+                  quiet: true,
                 ),
+              if (showAction)
+                if (reason == null)
+                  action(
+                    o.template
+                        ? tr('下载模板')
+                        : first == null
+                        ? tr('下载并安装')
+                        : match.hasUpdate
+                        ? tr('更新')
+                        : tr('核对文件'),
+                    first == null
+                        ? Icons.download_rounded
+                        : Icons.system_update_alt_rounded,
+                    () => _downloadOffer(match),
+                    primary: true,
+                    tip: first == null
+                        ? tr('查看预计大小和版本，确认后再下载安装')
+                        : tr('先对比各包版本，确认后再下载'),
+                  )
+                else if ((_linkChecks[o] ?? 0) < 0)
+                  const SizedBox.square(
+                    dimension: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                else
+                  action(
+                    tr('下载方式'),
+                    Icons.download_rounded,
+                    () => _downloadOptions(match),
+                    tip: tr('查看下载条件和市场商品页'),
+                  ),
+              if (match.visibilityIds.isNotEmpty)
+                pop<String>(
+                  [
+                    ('info', Icons.info_outline_rounded, tr('详情'), ink),
+                    ('hide', Icons.visibility_off_outlined, tr('隐藏模组'), ink),
+                  ],
+                  (value) {
+                    if (value == 'hide') {
+                      toggleHidden(title, match.visibilityIds);
+                    } else {
+                      showItem();
+                    }
+                  },
+                ),
+            ],
           ],
         ),
       ),

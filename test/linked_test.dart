@@ -200,12 +200,12 @@ void main() {
     }
   }
 
-  test('普通存档双包按第三方筛选，但不算全局安装，任一包有保护标记则保留世界标签', () {
+  test('普通存档双包按外部筛选，但不算全局安装，任一包有保护标记则保留世界标签', () {
     embed(world);
     final local = Mods(layout.scan(world)).list.single;
     expect(local.origin, ModOrigin.thirdParty);
-    expect(local.badgeLabel, '第三方 · 世界内');
-    expect(local.matchesSearch('第三方', {}), isTrue);
+    expect(local.badgeLabel, '外部 · 世界内');
+    expect(local.matchesSearch('外部', {}), isTrue);
     expect(local.matchesSearch('世界内', {}), isTrue);
     expect(local.canRemove, isFalse);
     final product = AccountOffer.parse({
@@ -225,7 +225,7 @@ void main() {
     final protected = Mods(layout.scan(world)).list.single;
     expect(protected.origin, isNull);
     expect(protected.badgeLabel, '世界内');
-    expect(protected.matchesSearch('第三方', {}), isFalse);
+    expect(protected.matchesSearch('外部', {}), isFalse);
     expect(pair.origin, ModOrigin.marketplace);
   });
   test('世界内模组只移除本存档的双包，回收站恢复到原路径', () {

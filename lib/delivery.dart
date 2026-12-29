@@ -47,6 +47,53 @@ bool trustedContent(Uri url) {
   return domains.any((host) => url.host == host || url.host.endsWith('.$host'));
 }
 
+// 封面仅使用商品 Images 中返回的图片源，不从下载附件或商品名猜地址。
+Uri? coverUri(Object? source) {
+  if (source is! String ||
+      source.length > 8192 ||
+      source.contains(RegExp(r'[\s\\]'))) {
+    return null;
+  }
+  final Uri uri;
+  final List<String> segments;
+  try {
+    uri = Uri.parse(source);
+    segments = uri.pathSegments;
+  } on FormatException {
+    return null;
+  }
+  if (uri.scheme != 'https' ||
+      uri.port != 443 ||
+      uri.userInfo.isNotEmpty ||
+      uri.hasFragment ||
+      segments.isEmpty ||
+      segments.last.isEmpty) {
+    return null;
+  }
+  final host = uri.host;
+  if (!_xforgeHosts.contains(host) &&
+      !const {
+        'store-images.s-microsoft.com',
+        'images-eds-ssl.xboxlive.com',
+      }.contains(host) &&
+      !const [
+        'playfab.com',
+        'playfabusercontent.com',
+        'minecraft.net',
+        'minecraft-services.net',
+        'mojang.com',
+      ].any((h) => host == h || host.endsWith('.$h'))) {
+    return null;
+  }
+  if (RegExp(
+    r'\.(zip|mcpack|mcaddon|mctemplate|mcworld|exe|msix|mp4)$',
+    caseSensitive: false,
+  ).hasMatch(segments.last)) {
+    return null;
+  }
+  return uri;
+}
+
 int? _version(String value) {
   final parts = value.split('.');
   if (parts.length > 4) return null;
@@ -288,8 +335,11 @@ Future<HttpClientRequest> _openAttachmentRequest(
   HttpClient client,
   Uri uri, {
   required bool head,
+  bool cover = false,
 }) async {
-  if (!trustedContent(uri)) throw Problem(tr('商城文件地址未通过检查。'));
+  if (cover ? coverUri(uri.toString()) == null : !trustedContent(uri)) {
+    throw Problem(tr('商城文件地址未通过检查。'));
+  }
   final request = head ? await client.headUrl(uri) : await client.getUrl(uri);
   request.followRedirects = false;
   request.headers.set(HttpHeaders.acceptEncodingHeader, 'identity');
@@ -302,63 +352,122 @@ Future<HttpClientRequest> _openAttachmentRequest(
   return request;
 }
 
-/// 仅核对旧 XForge 链接是否明确返回 404/410；不请求文件体，不跟随重定向。
-/// 超时、服务器不支持 HEAD 等均不能据此判定文件已移除。
-Future<int?> checkAttachment(
-  CatalogDelivery delivery, {
-  Future<int> Function(Uri uri)? head,
+// 只收图片。禁用重定向和响应压缩，长度、格式和尺寸在解码前另行检查。
+Future<FileResponse> fetchCover(HttpClient client, Uri uri) async {
+  final request = await _openAttachmentRequest(
+    client,
+    uri,
+    head: false,
+    cover: true,
+  );
+  request.headers.set(
+    HttpHeaders.acceptHeader,
+    'image/png,image/jpeg,image/webp',
+  );
+  final response = await request.close().timeout(
+    const Duration(seconds: 6),
+    onTimeout: () {
+      request.abort();
+      throw TimeoutException('cover');
+    },
+  );
+  final type = response.headers.contentType?.mimeType;
+  final usable =
+      type == null ||
+      type == 'application/octet-stream' ||
+      type.startsWith('image/');
+  return (
+    status: usable || response.statusCode != 200 ? response.statusCode : 415,
+    length: response.contentLength,
+    bytes: response,
+  );
+}
+
+typedef AttachmentHead = ({int status, int? bytes});
+
+// 一次刷新共享连接，按附件去重。只发 HEAD，不跟随重定向，不请求压缩包内容。
+// 不支持 HEAD、超时等错误只影响容量显示，不能据此禁止用户下载。
+Future<Map<Uri, AttachmentHead>> attachmentHeads(
+  Iterable<Uri> urls, {
+  Future<int?> Function(Uri)? head,
+  bool Function()? current,
+  Duration budget = const Duration(seconds: 7),
 }) async {
-  final client = HttpClient()..connectionTimeout = const Duration(seconds: 5);
-  Future<int> status(Uri uri) async {
+  final queue = urls.where(trustedContent).toSet().iterator;
+  final results = <Uri, AttachmentHead>{};
+  final client = HttpClient()
+    ..autoUncompress = false
+    ..connectionTimeout = const Duration(seconds: 3)
+    ..maxConnectionsPerHost = 6;
+  var stopped = false;
+  Future<AttachmentHead> inspect(Uri uri) async {
+    if (head != null) return (status: 200, bytes: await head(uri));
     final request = await _openAttachmentRequest(client, uri, head: true);
-    final response = await request.close().timeout(const Duration(seconds: 6));
-    return response.statusCode;
+    final response = await request.close();
+    final length = response.contentLength;
+    await response.drain<void>();
+    return (status: response.statusCode, bytes: length);
+  }
+
+  Future<void> worker() async {
+    while (!stopped && (current?.call() ?? true) && queue.moveNext()) {
+      final uri = queue.current;
+      try {
+        final info = await inspect(uri).timeout(const Duration(seconds: 4));
+        if (stopped) return;
+        results[uri] = (
+          status: info.status,
+          bytes: info.status == 200 && (info.bytes ?? 0) > 0
+              ? info.bytes
+              : null,
+        );
+      } catch (_) {
+        // 异常中可能含临时下载链接，不向界面或日志传递。
+      }
+    }
   }
 
   try {
-    for (final uri in delivery.files.where(isLegacyAttachment)) {
-      final code = await (head ?? status)(uri);
-      if (code == 404 || code == 410) return code;
-    }
-  } catch (_) {
-    // 不把含临时链接的网络异常传给 UI。
+    await Future.wait(List.generate(6, (_) => worker())).timeout(budget);
+  } on TimeoutException {
+    // 个别节点过慢时，保留已经成功的结果。
   } finally {
+    stopped = true;
     client.close(force: true);
+  }
+  return results;
+}
+
+int? missingAttachment(Iterable<Uri> files, Map<Uri, AttachmentHead> headers) {
+  for (final uri in files.where(isLegacyAttachment)) {
+    final status = headers[uri]?.status;
+    if (status == 404 || status == 410) return status;
   }
   return null;
 }
 
-// 只读取准备安装的附件的响应头，不读取文件内容、不跟随跳转。
-// 部分商城节点不提供长度，不能把未知长度误算成 0 或只展示合计的一部分。
+// 列表显示完整下载量，确认窗口传入剔除缓存后的附件。任一文件缺失都不能报部分合计。
+int? attachmentTotal(Iterable<Uri> files, Map<Uri, AttachmentHead> headers) {
+  var sum = 0;
+  for (final uri in files) {
+    final bytes = headers[uri]?.bytes;
+    if (bytes == null || bytes <= 0 || bytes > 1 << 40) return null;
+    sum += bytes;
+  }
+  return sum > 0 ? sum : null;
+}
+
 Future<int?> estimateDownload(
   CatalogDelivery delivery, {
   Future<int?> Function(Uri)? head,
 }) async {
   if (!delivery.available || !delivery.files.every(trustedContent)) return null;
-  final client = HttpClient()
-    ..autoUncompress = false
-    ..connectionTimeout = const Duration(seconds: 3)
-    ..maxConnectionsPerHost = 4;
-  Future<int?> length(Uri uri) async {
-    final request = await _openAttachmentRequest(client, uri, head: true);
-    final response = await request.close();
-    return response.statusCode == 200 ? response.contentLength : null;
-  }
-
-  try {
-    final sizes = await Future.wait(delivery.files.map(head ?? length))
-        .timeout(const Duration(seconds: 4));
-    var total = 0;
-    for (final size in sizes) {
-      if (size == null || size <= 0) return null;
-      total += size;
-    }
-    return total;
-  } catch (_) {
-    return null;
-  } finally {
-    client.close(force: true);
-  }
+  final headers = await attachmentHeads(
+    delivery.files,
+    head: head,
+    budget: const Duration(seconds: 4),
+  );
+  return attachmentTotal(delivery.files, headers);
 }
 
 class CatalogTransfer {

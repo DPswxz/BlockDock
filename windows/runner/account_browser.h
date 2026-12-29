@@ -10,7 +10,7 @@ namespace account_browser {
 inline constexpr const wchar_t* Target(std::string_view page) {
   if (page == "microsoft") return L"https://account.microsoft.com/";
   if (page == "xbox") return L"https://www.xbox.com/";
-  if (page == "marketplace") return L"https://www.minecraft.net/zh-hans/marketplace";
+  if (page == "marketplace") return L"https://dpswxz.com/bedrock";
   return verification::Target(page);
 }
 
@@ -33,7 +33,8 @@ inline bool OpenOffer(HWND owner, std::string_view id, bool game,
     target = id.empty() ? L"minecraft://openStore?openMarketplaceInventory=Owned"
                         : L"minecraft://openStore?showStoreOffer=";
   } else {
-    target = id.empty() ? Target("marketplace") : L"https://www.minecraft.net/zh-hans/marketplace/pdp?id=";
+    target = id.empty() ? L"https://www.minecraft.net/zh-hans/marketplace"
+                        : L"https://www.minecraft.net/zh-hans/marketplace/pdp?id=";
   }
   for (const char c : id) target += static_cast<wchar_t>(c);
   return reinterpret_cast<INT_PTR>(launch(owner, L"open", target.c_str(), nullptr, nullptr, SW_SHOWNORMAL)) > 32;

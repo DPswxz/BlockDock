@@ -75,7 +75,8 @@ namespace bedrock::account::detail {
     Result<std::vector<Game>> games(const Transport& send, const Session& session, std::stop_token stop);
     Result<std::vector<Achievement>> achievements(const Transport& send, const Session& session,
                                                   const std::string& gameId, std::stop_token stop);
-    Result<Inventory> inventory(const Transport& send, const Session& session, std::stop_token stop);
+    Result<Inventory> inventory(const Transport& send, const Session& session, std::stop_token stop,
+                                const Inventory* previous = nullptr);
     Result<std::vector<Realm>> realms(const Transport& send, const Session& session, std::stop_token stop);
     bool verify(const Transport& send, const std::string& issuer, const std::string& token,
                 const std::string& publicKey, std::stop_token stop);

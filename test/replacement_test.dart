@@ -96,7 +96,7 @@ void main() {
     expect(TrashItem.list(layout, prefs), isEmpty);
   }
 
-  test('本机第三方双包与商城商品同 ID，不因同名、文件夹名或世界引用误判为已购买', () {
+  test('本机外部双包与商城商品同 ID，不因同名、文件夹名或世界引用误判为已购买', () {
     AccountOffer item(List<String> ids) => AccountOffer.parse({
       'id': third,
       'name': '家具建造器',
@@ -105,7 +105,7 @@ void main() {
     });
     final groups = Mods(layout.scan(null)).list;
     expect(groups.single.origin, ModOrigin.thirdParty);
-    expect(groups.single.matchesSearch('第三方', {}), isTrue);
+    expect(groups.single.matchesSearch('外部', {}), isTrue);
     final index = OfferIndex(groups, [], {}, scanned: true);
     expect(index.compare(item([bp, rp]))!.state, MatchState.imported);
     expect(index.compare(item([bp, third]))!.state, MatchState.overlap);
@@ -185,7 +185,7 @@ void main() {
       everyElement('原文件'),
     );
   });
-  test('从第三方切换到官方版需明确确认，保留签名且禁止第三方替换官方文件', () {
+  test('从外部切换到市场版需明确确认，保留签名且禁止外部替换市场文件', () {
     final w = createWorld('测试');
     final batch = prepareInstall(
       layout,

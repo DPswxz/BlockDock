@@ -172,6 +172,7 @@ void main() {
         null,
       ),
     );
+    expect(find.byTooltip('使用默认浏览器打开 dpswxz.com/bedrock'), findsOneWidget);
     await tap('浏览商城');
     expect(find.byTooltip('清除网页登录数据'), findsNothing);
     expect(calls.single.method, 'openBrowser');
@@ -223,7 +224,7 @@ void main() {
     for (final title in ['商品 unlisted', '模拟装扮', '模拟礼包', '版本缺失模组']) {
       expect(find.text(title), findsOneWidget);
     }
-    await tap('本机已有');
+    await tap('已安装');
     expect(find.text('模拟云端附加包'), findsOneWidget);
     expect(find.text('版本缺失模组'), findsNothing);
     await tap('其它');
@@ -232,7 +233,7 @@ void main() {
     await waitForShelf();
     expect(
       calls.where((c) => c.method == 'marketplace' && c.arguments[0] == 'sync'),
-      hasLength(1),
+      isEmpty,
     );
     expect(find.text('模拟云端附加包'), findsOneWidget);
     expect(find.text('模拟装扮'), findsNothing);
@@ -392,6 +393,11 @@ void main() {
     }
 
     void checkOrder(String expected) {
+      expect(inside(find.textContaining('双包')), findsNothing);
+      expect(
+        inside(find.textContaining(RegExp(r'^外部 · .+'))),
+        findsNWidgets(expected.length),
+      );
       final names = inside(
         find.byWidgetPredicate(
           (widget) => widget is Text && ['甲', '乙', '丙'].contains(widget.data),

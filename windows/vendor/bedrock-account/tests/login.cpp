@@ -346,14 +346,14 @@ int main() {
             return {500, {}};
 
         return {200,
-                R"({"data":{"Items":[{"Id":"b","ContentType":"skinpack","Title":{"NEUTRAL":"Pack"},"DisplayProperties":{"creatorName":"Studio"},"Images":[{"Type":"Screenshot","Url":"s"},{"Type":"Thumbnail","Url":"t"}]}]}})"};
+                R"({"data":{"Items":[{"Id":"b","ContentType":"skinpack","Title":{"NEUTRAL":"Pack"},"DisplayProperties":{"creatorName":"Studio"},"Images":[null,{"Type":"Screenshot","Url":"https://example.invalid/s"},{"Type":"Thumbnail","Url":"https://example.invalid/t"},{"Type":"Icon","Url":"http://example.invalid/unsafe"}]}]}})"};
     };
     auto inventory = detail::inventory(market, session, {});
     check(inventory && inventory->minecoins == 320 && inventory->purchases.size() == 2);
     check(inventory->purchases[0].packIds == std::vector<std::string>{"p", "q"}
           && inventory->purchases[0].name.empty());
     check(inventory->purchases[1].name == "Pack" && inventory->purchases[1].creator == "Studio");
-    check(inventory->purchases[1].imageUrl == "t" && inventory->purchases[1].type == "skinpack");
+    check(inventory->purchases[1].imageUrl == "https://example.invalid/t" && inventory->purchases[1].type == "skinpack");
     listed = false;
     inventory = detail::inventory(market, session, {});
     check(inventory && inventory->purchases.size() == 2 && inventory->purchases[1].name.empty());
@@ -363,12 +363,35 @@ int main() {
         if (req.url.starts_with("https://entitlements.mktpl.minecraft-services.net/"))
             return {200,R"({"result":{"inventory":{"entitlements":[{"offerIds":["bundle","farm","farm"],"packId":"bp"},{"offerIds":["farm","bundle"],"packId":"rp"},{"offerIds":["bundle","garden"],"packId":"second"}]}}})"};
         check(req.body == R"({"Ids":["bundle","farm","garden"]})");
-        return {200,R"({"data":{"Items":[{"Id":"bundle","Title":{"NEUTRAL":"Starter Pack"}},{"Id":"farm","Title":{"NEUTRAL":"Farm"},"Tags":["addon"]},{"Id":"garden","Title":{"NEUTRAL":"Garden"},"Tags":["resourcepack"]}]}})"};
+        return {200,R"({"data":{"Items":[{"Id":"bundle","Title":{"NEUTRAL":"Starter Pack"}},{"Id":"farm","Title":{"NEUTRAL":"Farm"},"Tags":["addon"],"Images":[{"Type":"Thumbnail","Url":"https://example.invalid/t"},{"Type":"PackIcon","Url":"https://example.invalid/i"}]},{"Id":"garden","Title":{"NEUTRAL":"Garden"},"Tags":["resourcepack"]}]}})"};
     };
     const auto variants=detail::inventory(bundled,session,{});
     check(variants && variants->purchases.size()==3);
+    check(variants->purchases[1].imageUrl=="https://example.invalid/i");
     check(variants->purchases[1].packIds==std::vector<std::string>{"bp","rp"});
     check(variants->purchases[2].packIds==std::vector<std::string>{"second"});
+
+    // 同一商品和包即使调换了顺序，也不再查目录。删除商品不能复用旧所有权。
+    unsigned catalogCalls=0;
+    std::string entries=R"([{"offerIds":["garden","bundle"],"packId":"second"},{"offerIds":["bundle","farm"],"packId":"rp"},{"offerIds":["farm","bundle"],"packId":"bp"}])";
+    std::string idsRequested;
+    const detail::Transport delta=[&](const detail::Request& req, std::stop_token) -> detail::Response {
+        if (req.url.contains("inventory"))
+            return {200,R"({"result":{"inventory":{"entitlements":)" + entries + "}}}"};
+        ++catalogCalls;
+        idsRequested=req.body;
+        return {200,R"({"data":{"Items":[{"Id":"farm","Title":{"NEUTRAL":"Farm 2"}},{"Id":"new","Title":{"NEUTRAL":"New"}}]}})"};
+    };
+    auto compared=detail::inventory(delta,session,{},&*variants);
+    check(compared && compared->reusedIds.size()==3 && catalogCalls==0);
+    entries=R"([{"offerIds":["garden"],"packId":"second"}])";
+    compared=detail::inventory(delta,session,{},&*variants);
+    check(compared && compared->purchases.size()==1 && compared->purchases[0].name=="Garden" && catalogCalls==0);
+    entries=R"([{"offerIds":["garden"],"packId":"second"},{"offerIds":["farm"],"packId":"changed"},{"offerIds":["new"],"packId":"new-pack"}])";
+    compared=detail::inventory(delta,session,{},&*variants);
+    check(compared && compared->reusedIds==std::vector<std::string>{"garden"} && catalogCalls==1);
+    check(idsRequested==R"({"Ids":["farm","new"]})" && compared->purchases[1].name=="Farm 2" && compared->purchases[2].name=="New");
+    check(detail::inventory(delta,session,{}).has_value() && idsRequested==R"({"Ids":["garden","farm","new"]})");
 
     // 跨过 SDK 的 50 项目录批次边界，检查中文名、类型及缺少详情的商品。
     unsigned batches = 0;
@@ -401,6 +424,14 @@ int main() {
         response["data"]["Items"]=metadata;
         return {200,response.dump()};
     };
+    unsigned limitedCalls=0;
+    const detail::Transport limited=[&](const detail::Request& req, std::stop_token stop) -> detail::Response {
+        if (req.url.contains("inventory")) return many(req,stop);
+        ++limitedCalls;
+        return {429,{}};
+    };
+    const auto limitedResult=detail::inventory(limited,session,{});
+    check(!limitedResult && limitedResult.error().ends_with("(HTTP 429)") && limitedCalls==1);
     auto batchResult=detail::inventory(many,session,{});
     check(batchResult && batchResult->purchases.size()==51 && batches==2);
     check(batchResult->purchases[50].name=="农场" && batchResult->purchases[0].type=="addon");

@@ -1,52 +1,109 @@
 part of 'main.dart';
 
-enum _OfferAction { website, game, owned, rescan, sync, retry }
+enum _OfferAction { website, game, owned, retry }
 
 extension _OfferDownload on _HomeState {
-  // 打开库时才核对未安装商品的旧链接。已安装商品的版本比较不发文件请求。
-  Future<void> checkVisibleLinks() async {
-    if (!mounted || !showAccount || !inLibrary || market.phase != 'done') {
-      return;
-    }
-    final index = OfferIndex(
-      groups.list,
-      shelf.restorable,
-      prefs.hidden,
-      templates: templates,
-      scanned: true,
-    );
-    final current = market.offers;
+  OfferSize? _capacity(OfferMatch row) =>
+      offerSize(row, sizes, _sizeCache?.lookup(row.offer));
+
+  // 只在刷新时准备整份清单，搜索、排序、切页和滚动不触发网络请求。
+  // 对旧节点复用同一份 HEAD 响应判断链接状态，不再为大小重复请求。
+  Future<void> prepareOfferSizes() async {
+    if (!mounted || !showAccount || market.phase != 'done') return;
+    final offers = market.offers;
     final snapshot = library;
-    for (final item in current) {
-      if (!mounted ||
-          library != snapshot ||
-          !showAccount ||
-          !inLibrary ||
-          market.phase != 'done' ||
-          !identical(current, market.offers)) {
-        return;
-      }
-      if (_linkChecks.containsKey(item) ||
-          !item.delivery.files.any(isLegacyAttachment)) {
+    final generation = ++_sizeGeneration;
+    final scope = layout?.key ?? '0000000000000000';
+    _bindSizeCache(scope);
+    final book = _sizeCache!;
+    _linkChecks.removeWhere((_, status) => status == -1);
+    final candidates = <AccountOffer, OfferMatch>{};
+    final requests = <CacheRequest>[];
+    for (final row in _accountMatches()) {
+      final o = row.offer;
+      if (_sizedOffers[o] == true ||
+          (!o.mod && !o.template) ||
+          o.bundle ||
+          !o.delivery.available ||
+          row.complete ||
+          row.restorable != null ||
+          !o.completeIds) {
         continue;
       }
-      final row = index.compare(item);
-      if (row == null || row.groups.isNotEmpty || !_direct(row)) continue;
-      repaint(() => _linkChecks[item] = -1);
-      final pending = layout == null
-          ? item.delivery
-          : DownloadCache(prefs.home)
-                .lookup(market.cacheRequest(item, layout!.key))
-                .remaining;
-      final missing = pending.available ? await checkAttachment(pending) : null;
-      if (!mounted || !identical(current, market.offers)) return;
-      // 网络返回时本机可能已安装。新扫描结果优先，不沿用旧的检查状态。
-      if (snapshot != library) {
-        repaint(() => _linkChecks.remove(item));
-        return checkVisibleLinks();
+      if (book.lookup(o) != null && !o.delivery.files.any(isLegacyAttachment)) {
+        continue;
       }
-      repaint(() => _linkChecks[item] = missing ?? 0);
+      candidates[o] = row;
+      if (market.canDownload(o)) requests.add(market.cacheRequest(o, scope));
     }
+    final hits = requests.isEmpty
+        ? const <Uri, int>{}
+        : DownloadCache(prefs.home).lengths(requests);
+    final headers = <Uri, AttachmentHead>{
+      for (final hit in hits.entries) hit.key: (status: 200, bytes: hit.value),
+    };
+    final urls = <Uri>{};
+    final checking = <AccountOffer>{};
+    var waiting = false;
+    for (final entry in candidates.entries) {
+      final o = entry.key;
+      final row = entry.value;
+      final needSize = book.lookup(o) == null;
+      final pending = o.delivery.files.where((f) => !hits.containsKey(f));
+      if (needSize) {
+        urls.addAll(pending);
+        if (pending.isNotEmpty) waiting = true;
+      }
+      if (row.groups.isEmpty &&
+          pending.any(isLegacyAttachment) &&
+          !_linkChecks.containsKey(o) &&
+          _direct(row)) {
+        checking.add(o);
+        urls.addAll(pending.where(isLegacyAttachment));
+      }
+    }
+    bool current() =>
+        mounted &&
+        generation == _sizeGeneration &&
+        identical(market.offers, offers) &&
+        market.phase == 'done';
+    if (urls.isNotEmpty) {
+      repaint(() {
+        _waitingForSizes = waiting;
+        for (final o in checking) {
+          _linkChecks[o] = -1;
+        }
+      });
+      headers.addAll(
+        await attachmentHeads(
+          urls,
+          head: widget.contentLength,
+          current: current,
+        ),
+      );
+    }
+    if (!current()) return;
+    var changed = false;
+    for (final o in candidates.keys) {
+      if (snapshot == library) _sizedOffers[o] = true;
+      final total = attachmentTotal(o.delivery.files, headers);
+      if (total != null && total != book.lookup(o)) {
+        book.remember(o, total);
+        changed = true;
+      }
+    }
+    if (changed && (market.saved || market.renewable)) book.save();
+    repaint(() {
+      _waitingForSizes = false;
+      for (final o in checking) {
+        if (_linkChecks[o] != -1) continue;
+        if (snapshot == library) {
+          _linkChecks[o] = missingAttachment(o.delivery.files, headers) ?? 0;
+        } else {
+          _linkChecks.remove(o);
+        }
+      }
+    });
   }
 
   // 显示的阻止原因与能否直装共用一次判断，避免把离线或缓存误报为缺少文件。
@@ -83,7 +140,7 @@ extension _OfferDownload on _HomeState {
     if (!item.delivery.available) {
       return reason(item.delivery.issue.label, item.delivery.reason);
     }
-    if (_storeStamp == null) {
+    if (!_storeScanned) {
       return reason(tr('商城目录不可用'), tr('未找到基岩版商城目录，请检查当前游戏目录。'));
     }
     if (library.warnings.isNotEmpty) {
@@ -128,7 +185,7 @@ extension _OfferDownload on _HomeState {
             gap(9),
             if (row.hasImports) ...[
               note(
-                tr('本机已有相同 ID 的第三方包。可点「本机详情」查看文件及版本。请勿直接删除正在使用的文件。'),
+                tr('本机已有相同 ID 的外部包。可点「本机详情」查看文件及版本。请勿直接删除正在使用的文件。'),
                 color: ink,
               ),
               gap(9),
@@ -160,36 +217,17 @@ extension _OfferDownload on _HomeState {
               ),
             ],
             gap(12),
-            note(tr('下载完成后回到方块仓会重新检查文件。也可以手动刷新。')),
-            gap(5),
-            Wrap(
-              spacing: 8,
-              runSpacing: 6,
-              children: [
-                if ((_linkChecks[item] ?? 0) > 0 && !market.loading)
-                  action(
-                    tr('重试直装'),
-                    Icons.refresh_rounded,
-                    () => Navigator.pop(ctx, _OfferAction.retry),
-                    quiet: true,
-                    color: diamond,
-                  ),
-                action(
-                  tr('检查本机文件'),
-                  Icons.folder_outlined,
-                  () => Navigator.pop(ctx, _OfferAction.rescan),
-                  quiet: true,
-                ),
-                action(
-                  tr('重新同步库'),
-                  Icons.sync_rounded,
-                  market.loading
-                      ? null
-                      : () => Navigator.pop(ctx, _OfferAction.sync),
-                  quiet: true,
-                ),
-              ],
-            ),
+            note(tr('在游戏中下载完成后，请回到方块仓点击「刷新」。')),
+            if ((_linkChecks[item] ?? 0) > 0 && !market.loading) ...[
+              gap(5),
+              action(
+                tr('重试直装'),
+                Icons.refresh_rounded,
+                () => Navigator.pop(ctx, _OfferAction.retry),
+                quiet: true,
+                color: diamond,
+              ),
+            ],
           ],
         ),
         width: 465,
@@ -203,15 +241,12 @@ extension _OfferDownload on _HomeState {
       _linkChecks[item] = 0;
       return _downloadOffer(row);
     }
-    if (choice == _OfferAction.rescan) return refreshShelf();
-    if (choice == _OfferAction.sync) return market.refresh();
     final game = choice != _OfferAction.website;
     try {
       await _native.invokeMethod<void>(
         game ? 'offerGame' : 'offerWeb',
         choice == _OfferAction.owned ? '' : id,
       );
-      if (game) _checkAfterGame = true;
     } on PlatformException catch (e) {
       await message(
         tr('商城未打开'),
@@ -322,7 +357,7 @@ extension _OfferDownload on _HomeState {
               for (final pair in plan.comparisons.resourcesFirst)
                 _catalogVersionCard(pair),
             if (plan.converting) ...[
-              note(tr('同 ID 的第三方包将移入回收站，改用商城文件。'), color: peach),
+              note(tr('同 ID 的外部包将移入回收站，改用商城文件。'), color: peach),
               gap(6),
             ],
             if (plan.downgrade)

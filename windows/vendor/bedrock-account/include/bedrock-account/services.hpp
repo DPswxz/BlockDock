@@ -92,6 +92,8 @@ namespace bedrock::account {
     struct Inventory {
         std::int64_t minecoins = 0;
         std::vector<Purchase> purchases;
+        // 仅本次增量比对使用，不写入持久化清单。
+        std::vector<std::string> reusedIds{};
     };
 
     // Multiplayer token for another connection key, without signing in again. publicKey is the base64 key found in the
@@ -105,6 +107,7 @@ namespace bedrock::account {
     // even when their Game reports unlocked achievements.
     [[nodiscard]] Result<std::vector<Achievement>> achievements(const Session& session, const std::string& gameId,
                                                                 std::stop_token stop = {});
-    [[nodiscard]] Result<Inventory> inventory(const Session& session, std::stop_token stop = {});
+    [[nodiscard]] Result<Inventory> inventory(const Session& session, std::stop_token stop = {},
+                                              const Inventory* previous = nullptr);
     [[nodiscard]] Result<std::vector<Realm>> realms(const Session& session, std::stop_token stop = {});
 }

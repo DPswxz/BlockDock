@@ -104,7 +104,8 @@ Json InventoryView(const sdk::Inventory& items, const std::string& name) {
     }
     offers.push_back({{"id",item.id},{"packIds",item.packIds},{"name",item.name},
                       {"packIdentity",std::move(identities)},{"contentCount",item.contentCount},
-                      {"creator",item.creator},{"type",item.type},{"listed",item.listed},{"files",std::move(files)}});
+                      {"creator",item.creator},{"type",item.type},{"listed",item.listed},
+                      {"thumbnail",item.imageUrl},{"files",std::move(files)}});
   }
   return {{"phase","done"},{"name",name},{"purchases",std::move(offers)}};
 }
@@ -129,6 +130,8 @@ class Bridge {
   std::mutex guard_;
   Json snapshot_{{"phase","idle"}};
   std::optional<sdk::Session> session_;
+  // 仅允许复用当前目录、当前玩家在线取得的资料，缓存中的离线记录没有下载地址。
+  std::optional<sdk::Inventory> live_;
   std::string name_, cacheScope_;
   bool remember_ = false;
   bool saved_ = false;
@@ -157,20 +160,27 @@ class Bridge {
       warning_="本次未取得续期授权。已保存清单，下次需重新登录。";
   }
 
-  void Fetch(std::stop_token stop, bool retry) {
+  void Fetch(std::stop_token stop, bool retry, bool compare = false) {
     if (!session_) {
       if (retry && !account_.refresh.empty()) return Login(stop,true);
       Publish(stop,{{"phase","error"},{"message","请先登录微软账户。"}});
       return;
     }
-    Publish(stop,{{"phase","inventory"},{"name",name_}});
-    auto inventory = api_.inventory(*session_,stop);
+    Publish(stop,{{"phase",compare ? "checking" : "inventory"},{"name",name_}});
+    const auto* previous = compare && live_ ? &*live_ : nullptr;
+    auto inventory = api_.inventory(*session_,stop,previous);
     if (stop.stop_requested()) return;
     if (!inventory) {
       const bool unauthorized = inventory.error().ends_with("(HTTP 401)");
       if (retry && unauthorized && !account_.refresh.empty()) return Login(stop,true);
       Publish(stop,{{"phase","error"},{"stage","inventory"},{"name",name_},{"connected",true},
+        {"limited",inventory.error().ends_with("(HTTP 429)")},
         {"message","未能同步库，请检查网络或稍后重试。" + HttpStatus(inventory.error())}});
+      return;
+    }
+    if (previous && inventory->reusedIds.size() == previous->purchases.size() &&
+        inventory->reusedIds.size() == inventory->purchases.size()) {
+      Publish(stop,{{"phase","unchanged"}});
       return;
     }
     auto view = InventoryView(*inventory,name_);
@@ -178,15 +188,20 @@ class Bridge {
         std::chrono::system_clock::now().time_since_epoch()).count();
     if (remember_) {
       auto cache = view;
-      for (auto& item : cache["purchases"]) item.erase("files");
+      for (auto& item : cache["purchases"]) {
+        item.erase("files");
+        item.erase("thumbnail");  // 封面也可能含临时签名，只在本次在线会话中传递。
+      }
       account_.cache = std::move(cache);
       Persist();
     }
+    if (previous) view["reused"] = std::move(inventory->reusedIds);
+    live_ = std::move(*inventory);
     view["cacheScope"] = cacheScope_;
     Publish(stop,std::move(view));
   }
 
-  void Login(std::stop_token stop, bool renew) {
+  void Login(std::stop_token stop, bool renew, bool sessionOnly = false) {
     session_.reset();
     sdk::Config config{};
     config.clientId=account_.client;
@@ -230,8 +245,14 @@ class Bridge {
       return;
     }
     name_=result->displayName.empty() ? "Xbox 玩家" : result->displayName;
+    if (cacheScope_ != result->cacheScope || result->cacheScope.empty()) live_.reset();
     cacheScope_=std::move(result->cacheScope);
     session_=std::move(result->session);
+    // 自动登录和定时续期只维护登录态，不读取或覆盖已有商品清单。
+    if (sessionOnly) {
+      Publish(stop,{{"phase","ready"},{"name",name_}});
+      return;
+    }
     Fetch(stop,false);
   }
 
@@ -271,6 +292,8 @@ class Bridge {
   void Clear() {
     StopWorker();
     session_.reset();
+    live_.reset();
+    cacheScope_.clear();
     name_.clear();
     warning_.clear();
     remember_=saved_=false;
@@ -285,9 +308,10 @@ class Bridge {
       Clear();
       if (!scope_.empty() && !vault_.Forget(scope_))
         return {{"phase","error"},{"stage","vault"},{"message","无法移除本机加密记录，请检查目录权限并重试。"}};
-    } else if (command=="begin" || command=="remember" || command=="sync" || command=="renew") {
+    } else if (command=="begin" || command=="remember" || command=="sync" || command=="check" || command=="renew" || command=="renewSession") {
       const bool login=command=="begin" || command=="remember";
-      const bool renew=command=="renew";
+      const bool sessionOnly=command=="renewSession";
+      const bool renew=command=="renew" || sessionOnly;
       if (login && (!ValidApp(client) || !ValidVersion(version)))
         return {{"phase","error"},{"message","请填写方块仓的公开应用 ID 和有效游戏版本。"}};
       if (login) {
@@ -301,10 +325,11 @@ class Bridge {
         if (renew && account_.refresh.empty())
           return {{"phase","error"},{"stage","reauth"},{"message","请重新登录微软账户。"}};
       }
-      snapshot_={{"phase", login ? "starting" : renew ? "renewing" : "inventory"}};
-      worker_=std::jthread([this,login,renew](std::stop_token stop) {
+      const bool compare=command=="check";
+      snapshot_={{"phase", login ? "starting" : renew ? "renewing" : compare ? "checking" : "inventory"}};
+      worker_=std::jthread([this,login,renew,sessionOnly,compare](std::stop_token stop) {
         try {
-          if (login || renew) Login(stop,renew); else Fetch(stop,true);
+          if (login || renew) Login(stop,renew,sessionOnly); else Fetch(stop,true,compare);
         } catch (PromptError issue) {
           Publish(stop,{{"phase","error"},{"message",issue == PromptError::address
             ? "微软返回了未识别的验证地址。方块仓已停止登录，请更新程序或报告此问题。"

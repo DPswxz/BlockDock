@@ -220,18 +220,28 @@ namespace bedrock::account::detail {
                     break;
                 }
             }
-            for (const auto& image : item.value(BEDROCK_STR("Images"), Json::array())) {
-                const bool thumbnail = text(image, BEDROCK_STR("Type")) == BEDROCK_STR("Thumbnail");
-                if (thumbnail || purchase.imageUrl.empty())
-                    purchase.imageUrl = text(image, BEDROCK_STR("Url"));
-
-                if (thumbnail)
-                    break;
+            // 优先方形图标，再选商城缩略图。绝不把商品 Contents 中的附件当成封面。
+            int best = 0;
+            const auto images = item.find("Images");
+            if (images == item.end() || !images->is_array()) return;
+            for (const auto& image : *images) {
+                if (!image.is_object()) continue;
+                const auto url = text(image, "Url");
+                if (url.size() > 8192 || !url.starts_with("https://")) continue;
+                const auto type = text(image, "Type");
+                const int priority = (type == "PackIcon" || type == "Icon") ? 4 :
+                                     type == "Thumbnail" ? 3 :
+                                     (type == "KeyArt" || type == "Poster") ? 2 : 1;
+                if (priority > best) {
+                    purchase.imageUrl = url;
+                    best = priority;
+                }
+                if (best == 4) break;
             }
         }
 
         // The inventory only holds identifiers. A failure leaves the purchases without their description.
-        void describe(const Transport& send, const Session& session, std::vector<Purchase>& purchases,
+        Result<void> describe(const Transport& send, const Session& session, std::vector<Purchase>& purchases,
                       std::stop_token stop) {
             // Maximum accepted by the catalog.
             const std::size_t limit = 50;
@@ -250,8 +260,13 @@ namespace bedrock::account::detail {
                 request.headers = {{BEDROCK_STR("X-EntityToken"), session.playfab}};
                 try {
                     const auto response = requestJson(send, std::move(request), stop, BEDROCK_STR("Minecraft catalog"));
-                    if (stop.stop_requested()) return;
-                    if (!response) continue;
+                    if (stop.stop_requested()) return {};
+                    if (!response) {
+                        // 遇到服务限流立即停止其余分页，不覆盖上次有效清单。
+                        if (response.error().ends_with("(HTTP 429)"))
+                            return std::unexpected(response.error());
+                        continue;
+                    }
 
                     for (const auto& item : response->at(BEDROCK_STR("data")).at(BEDROCK_STR("Items"))) {
                         const auto purchase = std::ranges::find(page, text(item, BEDROCK_STR("Id")), &Purchase::id);
@@ -267,10 +282,12 @@ namespace bedrock::account::detail {
                     continue;
                 }
             }
+            return {};
         }
     }
 
-    Result<Inventory> inventory(const Transport& send, const Session& session, std::stop_token stop) {
+    Result<Inventory> inventory(const Transport& send, const Session& session, std::stop_token stop,
+                                const Inventory* previous) {
         Request request;
         request.url = BEDROCK_STR(
                 "https://entitlements.mktpl.minecraft-services.net/api/v1.0/player/inventory?includeReceipt=false");
@@ -304,8 +321,31 @@ namespace bedrock::account::detail {
                     }
                     return inventory;
                 });
-        if (result && !session.playfab.empty())
-            describe(send, session, result->purchases, stop);
+        if (!result || session.playfab.empty() || stop.stop_requested()) return result;
+
+        // 以这次返回的所有权为准。相同商品下的包 ID 已去重，顺序变化不需要查目录。
+        // 首次同步及手动刷新没有 previous，仍查询每个商品以获取最新版和下载地址。
+        std::vector<Purchase> pending;
+        std::vector<std::size_t> slots;
+        for (std::size_t i = 0; i < result->purchases.size(); ++i) {
+            auto& purchase = result->purchases[i];
+            if (previous) {
+                const auto old = std::ranges::find(previous->purchases, purchase.id, &Purchase::id);
+                if (old != previous->purchases.end() && std::ranges::is_permutation(old->packIds, purchase.packIds)) {
+                    purchase = *old;
+                    result->reusedIds.push_back(purchase.id);
+                    continue;
+                }
+            }
+            slots.push_back(i);
+            pending.push_back(std::move(purchase));
+        }
+        if (!pending.empty()) {
+            const auto metadata = describe(send, session, pending, stop);
+            if (!metadata) return std::unexpected(metadata.error());
+            for (std::size_t i = 0; i < slots.size(); ++i)
+                result->purchases[slots[i]] = std::move(pending[i]);
+        }
 
         return result;
     }
@@ -363,8 +403,8 @@ namespace bedrock::account {
         return detail::achievements(detail::sendHttps, session, gameId, stop);
     }
 
-    Result<Inventory> inventory(const Session& session, std::stop_token stop) {
-        return detail::inventory(detail::sendHttps, session, stop);
+    Result<Inventory> inventory(const Session& session, std::stop_token stop, const Inventory* previous) {
+        return detail::inventory(detail::sendHttps, session, stop, previous);
     }
 
     Result<std::vector<Realm>> realms(const Session& session, std::stop_token stop) {

@@ -54,28 +54,53 @@ extension _Actions on _HomeState {
       );
   void flash(String message) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context)
-      ..clearSnackBars()
-      ..showSnackBar(
-        SnackBar(
-          behavior: SnackBarBehavior.floating,
-          width: 415,
-          duration: const Duration(milliseconds: 2800),
-          content: Row(
-            children: [
-              sym(Icons.check_circle_outline_rounded, 18, accent),
-              gap(9),
-              Expanded(child: Text(message, style: font(13, ink))),
-            ],
-          ),
-          backgroundColor: const Color(0xff35322f),
-          shape: RoundedRectangleBorder(
-            borderRadius: round(10),
-            side: const BorderSide(color: Color(0xff5b5651)),
-          ),
-        ),
-      );
+    _noticeTimer?.cancel();
+    _notice.value = message;
+    _noticeTimer = Timer(
+      const Duration(milliseconds: 2800),
+      () => _notice.value = null,
+    );
   }
+
+  // 浮层随窗口宽度居中，不遮住底部操作栏，也不截获列表点击。
+  Widget noticeBar() => Positioned(
+    left: 12,
+    right: 12,
+    bottom: 86,
+    child: IgnorePointer(
+      child: ValueListenableBuilder<String?>(
+        valueListenable: _notice,
+        builder: (_, message, _) => AnimatedSwitcher(
+          duration: const Duration(milliseconds: 160),
+          child: message == null
+              ? const SizedBox.shrink()
+              : Semantics(
+                  key: ValueKey(message),
+                  liveRegion: true,
+                  child: Container(
+                    width: 415,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 13,
+                    ),
+                    decoration: box(
+                      const Color(0xff35322f),
+                      border: const Color(0xff5b5651),
+                      radius: 10,
+                    ),
+                    child: Row(
+                      children: [
+                        sym(Icons.check_circle_outline_rounded, 18, accent),
+                        gap(9),
+                        Expanded(child: Text(message, style: font(13, ink))),
+                      ],
+                    ),
+                  ),
+                ),
+        ),
+      ),
+    ),
+  );
 
   Future<void> open(String dir) async {
     try {
@@ -111,6 +136,8 @@ extension _Actions on _HomeState {
         showAccount = false;
         world = latest;
         library = lib;
+        _localStamp = null;
+        shelf = Shelf.empty;
         measurePacks();
         draft = latest.config.copy();
         resetFilter();
@@ -193,19 +220,22 @@ extension _Actions on _HomeState {
   String names(List<Pack> list) => list.resourcesFirst
       .map((x) => '${x.name} · ${x.kind.label}  v${x.version}')
       .join('\n');
-  void hide(Mod mod) {
-    final show = mod.hidden(prefs.hidden);
+  void hide(Mod mod) =>
+      toggleHidden(mod.name, {for (final part in mod.parts) part.id});
+
+  void toggleHidden(String name, Set<String> ids) {
+    if (ids.isEmpty) return;
+    final linked = _visibility(groups.list).expand(ids);
+    final show = linked.any(prefs.hidden.contains);
     repaint(() {
-      for (final item in mod.parts) {
-        if (show) {
-          prefs.hidden.remove(item.id);
-        } else {
-          prefs.hidden.add(item.id);
-        }
+      if (show) {
+        prefs.hidden.removeAll(linked);
+      } else {
+        prefs.hidden.addAll(linked);
       }
     });
     persist();
-    flash(show ? tr('已恢复整套显示') : tr("已隐藏「{0}」，启用状态不变。", [mod.name]));
+    flash(show ? tr('已恢复整套显示') : tr("已隐藏「{0}」，启用状态不变。", [name]));
   }
 
   void assign(Mod mod, String? label) {
@@ -473,6 +503,7 @@ extension _Actions on _HomeState {
             )
             .firstOrNull;
         repaint(() {
+          _accountHidden = mod.hidden(_visibility(groups.list).hidden);
           offerFilter = match?.inOther == true
               ? AccountFilter.other
               : AccountFilter.mods;
@@ -554,6 +585,45 @@ extension _Actions on _HomeState {
       )) {
         await enableMods(mods);
         flash(tr('已加入载入列表，确认后点「应用到世界」。'));
+      }
+    });
+  }
+
+  Future<void> shareMod(Mod mod) async {
+    final target = layout;
+    if (target == null || !canShareMod(library, mod)) return;
+    await work(tr('正在核对世界副本'), () async {
+      final plan = await _compute(_inspectShare, (
+        target,
+        shareSelection(library, mod),
+      ));
+      String status(World w) => plan.mod.active(w.config)
+          ? tr('已启用')
+          : plan.mod.used(w.config)
+          ? tr('部分启用')
+          : tr('未启用');
+      final info = [
+        '${plan.mod.name}   ·   ${sizeText(plan.bytes)}',
+        plan.mod.parts.resourcesFirst
+            .map((x) => '${x.kind.label} v${x.version}')
+            .join('   ·   '),
+        '',
+        tr('以下 {0} 个世界的副本将合并到共享目录。', [plan.worlds.length]),
+        for (final w in plan.worlds) '${w.name}   ·   ${status(w)}',
+        '',
+        if (plan.savedBytes > 0)
+          tr('只移除内容完全相同的副本，预计节省 {0}。', [sizeText(plan.savedBytes)]),
+        tr('所有世界均可选择启用。各世界原有的启用状态、子包和载入顺序保持不变。'),
+        tr('以后单独复制存档时，请一并备份共享模组。'),
+      ].join('\n');
+      if (!mounted || !await ask(shareLabel(mod), info, tr('确认共享'))) return;
+      repaint(() => busy = tr('正在合并到共享目录'));
+      final pending = await _compute(_commitShare, (target, plan));
+      await refresh(keep: true, keepFilters: true, incremental: true);
+      if (pending != null) {
+        await message(tr('已转为共享模组'), tr('重复文件未完全清理，请检查暂存目录。\n{0}', [pending]));
+      } else {
+        flash(tr('「{0}」已共享，可在其他世界启用。', [plan.mod.name]));
       }
     });
   }

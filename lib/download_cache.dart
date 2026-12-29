@@ -153,6 +153,24 @@ class DownloadCache {
     return usage();
   }
 
+  // 清单只需要文件长度，整批读取一次目录。真正安装时仍逐个校验文件摘要。
+  Map<Uri, int> lengths(Iterable<CacheRequest> requests) {
+    try {
+      final byKey = <String, int>{};
+      for (final entry in _entries()) {
+        byKey.putIfAbsent(entry.key, () => entry.size);
+      }
+      return {
+        for (final request in requests)
+          for (final entry in request._keys.entries)
+            if (byKey[entry.value] case final int bytes when bytes > 0)
+              entry.key: bytes,
+      };
+    } on FileSystemException {
+      return {};
+    }
+  }
+
   DownloadSelection lookup(CacheRequest request, {bool ignore = false}) {
     final selection = DownloadSelection._(this, request);
     if (ignore) return selection;

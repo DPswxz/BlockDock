@@ -90,6 +90,118 @@ void main() {
     );
   });
 
+  for (final cached in [false, true]) {
+    test('平台版本记录不进入库或隐藏列表，共用 ID 的模组与装扮独立保留，缓存=$cached', () async {
+      const editions = [
+        'Nintendo Ultimate',
+        'Nintendo Ultimate Japan',
+        'Windows Deluxe',
+        'Windows Deluxe Japan',
+        'Windows Ultimate',
+        'Windows Ultimate Japan',
+      ];
+      final session = MarketSession(
+        call: (_, _, _) async => {
+          'phase': cached ? 'cached' : 'done',
+          'version': '1.26.71',
+          'appId': third,
+          'purchases': [
+            for (final (i, edition) in editions.indexed)
+              {
+                'id': 'platform-$i',
+                'name': 'Minecraft  For $edition Durable 2.0',
+                'type': i == 0 ? 'BundleOffer_V2.0' : 'Durable',
+                'packIds': [bp, rp],
+              },
+            {
+              'id': third,
+              'name': 'Celebration Food Add-On',
+              'type': 'addon',
+              'packIds': [bp, rp],
+              'packIdentity': [
+                {'uuid': bp, 'type': 'behaviorpack', 'version': '1.0.0'},
+                {'uuid': rp, 'type': 'resourcepack', 'version': '1.0.0'},
+              ],
+            },
+            {
+              'id': 'costume',
+              'name': 'Durable Boots',
+              'type': 'PersonaDurable',
+              'packIds': [bp],
+            },
+          ],
+        },
+      );
+      addTearDown(session.dispose);
+      if (cached) {
+        await session.attach('test');
+      } else {
+        await session.login(third, '1.26.71');
+      }
+      final rows = OfferIndex(
+        [mod],
+        [],
+        {},
+        scanned: true,
+      ).catalog(session).toList();
+      expect(rows, hasLength(2));
+      expect(
+        rows.where((r) => r.matches('windows') || r.matches('nintendo')),
+        isEmpty,
+      );
+      final hidden = rows.where((r) => r.hidden({bp, rp})).single;
+      expect(hidden.title, 'Celebration Food Add-On');
+      expect(hidden.groups.single, same(mod));
+      expect(AccountFilter.mods.accepts(hidden), isTrue);
+      expect(hidden.offer.bundleNames, isEmpty);
+      final cosmetic = rows.where(AccountFilter.other.accepts).single;
+      expect(cosmetic.groups, isEmpty);
+      expect(cosmetic.visibilityIds, {'offer:costume'});
+      expect(cosmetic.hidden({'offer:costume'}), isTrue);
+    });
+  }
+
+  test('世界隐藏与账户列表按清单、商城目录别名、配套包合并，并可从任一标识完整恢复', () {
+    final installed = Mod([
+      for (final pack in mod.parts)
+        Pack(
+          name: pack.name,
+          id: pack.id,
+          version: pack.version,
+          kind: pack.kind,
+          source: Source.market,
+          path: pack.id == bp ? 'store/$third' : 'store/$rp',
+        ),
+    ]);
+    final row = OfferIndex(
+      [installed],
+      [],
+      {},
+      scanned: true,
+    ).compare(item([third]))!;
+    final independent = Mod([
+      Pack(
+        name: '另一个本地模组',
+        id: '44444444-5555-6666-7777-111111111111',
+        version: '1.0.0',
+        kind: Kind.behavior,
+        source: Source.local,
+      ),
+    ]);
+    for (final key in [bp, rp, third]) {
+      final shown = ModVisibility([installed, independent], [row], {
+        key,
+        independent.id,
+      });
+      expect(shown.entries, hasLength(2));
+      expect(row.hidden(shown.hidden), isTrue);
+      expect(installed.hidden(shown.hidden), isTrue);
+      expect(shown.expand({bp}), {bp, rp, third});
+      expect(shown.expand(row.visibilityIds), {bp, rp, third});
+      expect(shown.hidden.difference(shown.expand({rp})), {independent.id});
+    }
+  });
+
   test('只有对应整套文件时提供恢复按钮，隐藏状态同步', () {
     final t = TrashItem('saved', [bp, rp], mod.parts);
     final index = OfferIndex([], [t], {}, scanned: true);

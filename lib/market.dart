@@ -86,7 +86,16 @@ class AccountOffer {
   final Map<String, CatalogPack> versions;
   final bool incomplete;
   final CatalogDelivery delivery;
+  final Uri? thumbnail;
   final Set<String> bundleNames;
+  // 平台版本记录会与附送模组共享包 ID。只匹配整条平台标题，
+  // 不按 Durable 关键字过滤正常模组、礼包或 PersonaDurable 装扮。
+  static final _platformTitle = RegExp(
+    r'^minecraft for .+ durable(?: v?\d+(?:\.\d+)*)?$',
+    caseSensitive: false,
+  );
+  bool get _platformRecord => _platformTitle.hasMatch(title);
+
   bool get bundle => type.toLowerCase().contains('bundle');
   bool get completeIds =>
       !incomplete && packIds.isNotEmpty && packIds.every(validApplication);
@@ -109,7 +118,8 @@ class AccountOffer {
     this.skinIds,
     this.versions,
     this.incomplete,
-    this.delivery, [
+    this.delivery,
+    this.thumbnail, [
     this.bundleNames = const {},
   ]);
   AccountOffer _withBundles(Set<String> names, {Set<String>? remaining}) =>
@@ -123,6 +133,7 @@ class AccountOffer {
         versions,
         incomplete,
         delivery,
+        thumbnail,
         Set.unmodifiable(names),
       );
   factory AccountOffer.parse(Json item, {String version = '1.26.71'}) {
@@ -146,6 +157,7 @@ class AccountOffer {
           : _catalogVersions(item, ids),
       raw.isEmpty || raw.any((v) => v.trim().isEmpty),
       CatalogDelivery.read(item, version),
+      coverUri(item['thumbnail']),
     );
   }
   // 同一商品有社区译名和商城译名。别名只参与展示与搜索，不影响包匹配或版本判断。
@@ -228,7 +240,7 @@ List<AccountOffer> resolveOffers(List<AccountOffer> raw) {
 
 enum MatchState {
   installed('商城已装'),
-  imported('第三方已装'),
+  imported('外部已装'),
   overlap('部分同 ID'),
   partial('部分下载'),
   recoverable('可恢复'),
@@ -254,10 +266,10 @@ enum CatalogStatus {
 
 enum AccountFilter {
   mods('模组'),
-  other('其它'),
-  incomplete('未完整下载'),
-  local('本机已有'),
-  updates('可更新');
+  incomplete('未下载'),
+  local('已安装'),
+  updates('可更新'),
+  other('其它');
 
   const AccountFilter(this._label);
   String get label => tr(_label);
@@ -297,6 +309,23 @@ class OfferMatch {
     this.restorable, [
     this.localTemplate,
   ]);
+
+  // 世界与账户页共用包 ID。礼包、装扮等没有独立模组的条目只隐藏商品本身。
+  late final Set<String> visibilityIds = _visibilityIds();
+
+  Set<String> _visibilityIds() {
+    if (offer.mod || offer.template || (offer.bundle && groups.isNotEmpty)) {
+      final ids = <String>{
+        ...offer.packIds.where(validApplication),
+        for (final mod in groups)
+          for (final part in mod.parts) part.id,
+      };
+      if (ids.isNotEmpty) return ids;
+    }
+    return {if (offer.id.isNotEmpty) 'offer:${offer.id}'};
+  }
+
+  bool hidden(Set<String> ids) => visibilityIds.any(ids.contains);
 
   Mod? get _local => groups.length == 1 ? groups.single : restorable?.mod;
   String get title {
@@ -417,6 +446,72 @@ class OfferMatch {
   }
 }
 
+// 隐藏清单按整套模组归并，目录 UUID、清单 UUID 和配套包共用同一状态。
+// 仅用于显示和隐藏，不把世界内的副本当作可更新的商城安装。
+class HiddenEntry {
+  final ids = <String>{};
+  Mod? local;
+  OfferMatch? item;
+  bool matches(String q, Map<String, String> categories) =>
+      (local?.matchesSearch(q, categories) ?? false) ||
+      (item?.matches(q) ?? false);
+}
+
+class ModVisibility {
+  final _index = <String, HiddenEntry>{};
+  final hidden = <String>{};
+  final entries = <HiddenEntry>[];
+
+  ModVisibility(
+    Iterable<Mod> local,
+    Iterable<OfferMatch> offers,
+    Set<String> stored,
+  ) {
+    for (final m in local) {
+      final group = _link({
+        for (final part in m.parts) part.id,
+        if (m.source == Source.market)
+          for (final part in m.parts)
+            if (part.path != null && validApplication(p.basename(part.path!)))
+              p.basename(part.path!).toLowerCase(),
+      });
+      group.local ??= m;
+    }
+    for (final row in offers) {
+      if (row.visibilityIds.isEmpty) continue;
+      final group = _link(row.visibilityIds);
+      group.item ??= row;
+    }
+    hidden.addAll(expand(stored));
+    entries.addAll(
+      _index.values.toSet().where((entry) => entry.ids.any(hidden.contains)),
+    );
+  }
+
+  HiddenEntry _link(Set<String> ids) {
+    final matches = ids
+        .map((id) => _index[id])
+        .whereType<HiddenEntry>()
+        .toSet();
+    final group = matches.firstOrNull ?? HiddenEntry();
+    for (final other in matches.skip(1)) {
+      group.ids.addAll(other.ids);
+      group.local ??= other.local;
+      group.item ??= other.item;
+    }
+    group.ids.addAll(ids);
+    for (final id in group.ids) {
+      _index[id] = group;
+    }
+    return group;
+  }
+
+  Set<String> expand(Set<String> keys) => {
+    for (final key in keys) ...?_index[key]?.ids,
+    ...keys,
+  };
+}
+
 // 同名商品、不同包版本和组合包都可能存在。只用明确的包 ID 做匹配。
 class OfferIndex {
   final Map<String, List<Mod>> _installed = {};
@@ -493,6 +588,10 @@ class OfferIndex {
   }
 
   OfferMatch? compare(AccountOffer offer) {
+    // 其它内容仅按商品标识管理，不能借用同包 ID 模组的图标、容量或隐藏状态。
+    if (!offer.mod && !offer.template && !offer.bundle) {
+      return OfferMatch(offer, MatchState.unknown, const [], null);
+    }
     if (offer.template) {
       final local = templates
           .where((t) => offer.packIds.contains(t.id))
@@ -581,7 +680,16 @@ Future<Json> _invoke(String operation, String appId, String version) async {
 /// 刷新令牌由原生层持有，界面只接收授权状态和清单。用序号隔离各次请求。
 class MarketSession extends ChangeNotifier {
   final RequestMarket call;
-  MarketSession({this.call = _invoke});
+  final DateTime Function() _clock;
+  MarketSession({this.call = _invoke, DateTime Function()? clock})
+    : _clock = clock ?? DateTime.now;
+
+  // 只在用户打开侧栏时检查，不设定时轮询。手动操作可以跳过普通间隔。
+  static const _interval = Duration(minutes: 5);
+  DateTime? _checkAfter, _limitedUntil;
+  bool _checking = false, _compareRequested = false;
+  bool get rateLimited => _limitedUntil?.isAfter(_clock()) ?? false;
+  Map<String, AccountOffer> _originals = const {};
   static String _newScope() {
     final random = Random.secure();
     return base64Url.encode(List.generate(24, (_) => random.nextInt(256)));
@@ -650,13 +758,15 @@ class MarketSession extends ChangeNotifier {
   };
   bool connected = false, saved = false, renewable = false;
   String notice = '';
-  DateTime? updated, _due;
+  DateTime? updated;
+  bool _renewingSession = false, _syncRequested = false;
   List<AccountOffer> offers = const [];
   // 独立模组已经全部解析的礼包保留一条归属记录，不参与安装和更新。
   List<AccountOffer> resolvedBundles = const [];
   Timer? _auto;
   int _failures = 0;
   String? _scope;
+  String? get scope => _scope;
   bool get loading => const [
     'starting',
     'prompt',
@@ -666,7 +776,7 @@ class MarketSession extends ChangeNotifier {
   ].contains(phase);
   bool get active => phase != 'idle';
   bool get canRefreshLibrary =>
-      !loading && !reauthorize && (connected || renewable);
+      !loading && !reauthorize && !rateLimited && (connected || renewable);
   bool get hasList => updated != null;
   bool get showingCache => hasList && phase != 'done';
   bool get reauthorize =>
@@ -674,11 +784,40 @@ class MarketSession extends ChangeNotifier {
       (hasList && !connected && !renewable && !loading);
 
   void _readList(Json data) {
+    // 只复用原生层按当前玩家、商品和包集合精确核对过的资料。
+    final reused = _checking && data['reused'] is List
+        ? (data['reused'] as List).cast<String>().toSet()
+        : const <String>{};
+    final originals = <String, AccountOffer>{};
     final raw = (data['purchases'] as List)
         .cast<Json>()
-        .map((row) => AccountOffer.parse(row, version: version))
+        .map((row) {
+          final id = row['id'];
+          final old = reused.contains(id) ? _originals[id] : null;
+          final item = old ?? AccountOffer.parse(row, version: version);
+          if (id is String) originals[id] = item;
+          return item;
+        })
+        // 缓存和在线清单统一在礼包归并、包匹配、统计和搜索之前过滤。
+        .where((offer) => !offer._platformRecord)
         .toList();
     final parsed = resolveOffers(raw);
+    // 礼包归并会生成展示对象。父礼包、子包和原商品都未变时也保留原对象，
+    // 正在进行的安装、已经检查过的附件都不会因其它商品变化而失效。
+    if (reused.isNotEmpty) {
+      final before = {for (final o in offers) o.id: o};
+      for (var i = 0; i < parsed.length; i++) {
+        final item = parsed[i];
+        final old = before[item.id];
+        if (old != null &&
+            reused.contains(item.id) &&
+            identical(item.delivery, old.delivery) &&
+            setEquals(item.packIds, old.packIds) &&
+            setEquals(item.bundleNames, old.bundleNames)) {
+          parsed[i] = old;
+        }
+      }
+    }
     final ids = {
       for (final o in parsed)
         if (o.mod && o.completeIds) ...o.packIds,
@@ -704,6 +843,7 @@ class MarketSession extends ChangeNotifier {
       if (aMod != bMod) return aMod ? -1 : 1;
       return a.displayName.toLowerCase().compareTo(b.displayName.toLowerCase());
     });
+    _originals = originals;
     offers = parsed;
     updated = data['cachedAt'] is int
         ? DateTime.fromMillisecondsSinceEpoch(data['cachedAt'])
@@ -729,9 +869,9 @@ class MarketSession extends ChangeNotifier {
         name = plain((data['name'] as String?) ?? '');
         if (data['purchases'] is List) _readList(data);
         if (renewable) {
-          phase = 'renewing';
+          phase = 'cached';
           notifyListeners();
-          await _request('renew', seq);
+          await _renewSession();
           return;
         }
         phase = 'error';
@@ -774,13 +914,27 @@ class MarketSession extends ChangeNotifier {
       offers.contains(offer) &&
       offer.direct;
 
-  Future<void> refresh() =>
-      _startSync(renew: !connected || phase == 'error' && renewable);
-
-  Future<void> _startSync({required bool renew}) async {
-    if (loading || (renew ? !renewable : !connected)) return;
+  Future<void> refresh({bool compare = false}) async {
+    if (!canRefreshLibrary) return;
+    if (compare && (_checkAfter?.isAfter(_clock()) ?? false)) return;
+    if (_renewingSession || _checking) {
+      // 原生桥同一时刻只处理一个请求。多次点击合并，手动刷新优先。
+      if (compare) {
+        if (!_checking) _compareRequested = true;
+      } else {
+        _syncRequested = true;
+      }
+      return;
+    }
+    if (compare && phase == 'done' && connected) {
+      _checking = true;
+      _auto?.cancel();
+      await _request('check', ++_sequence);
+      return;
+    }
+    // 清单接口错误不代表登录失效。原生层收到 401 时才续期重试。
+    final renew = !connected;
     _auto?.cancel();
-    _due = null;
     phase = renew ? 'renewing' : 'inventory';
     failureStage = error = '';
     xboxError = null;
@@ -790,23 +944,68 @@ class MarketSession extends ChangeNotifier {
 
   void _schedule(int seconds) {
     _auto?.cancel();
-    final delay = Duration(seconds: seconds);
-    _due = DateTime.now().add(delay);
-    _auto = Timer(delay, () => _startSync(renew: true));
+    _auto = Timer(Duration(seconds: seconds), _renewSession);
   }
 
-  void resume() {
-    if (_due != null && !DateTime.now().isBefore(_due!)) {
-      unawaited(_startSync(renew: true));
-    }
+  Future<void> _renewSession() async {
+    if (!renewable || loading || _renewingSession) return;
+    _renewingSession = true;
+    await _request('renewSession', ++_sequence);
   }
 
   Future<void> _request(String op, int seq) async {
+    var nextRenewal = 3300;
     try {
       final begin = op == 'begin' || op == 'remember';
       final data = await call(op, begin ? appId : '', begin ? version : '');
       if (seq != _sequence) return;
       final next = data['phase'] as String;
+      if ((_renewingSession && next == 'renewing') ||
+          (_checking && next == 'checking')) {
+        _timer = Timer(
+          const Duration(milliseconds: 550),
+          () => _request('state', seq),
+        );
+        return;
+      }
+      if (_renewingSession && next == 'ready') {
+        _renewingSession = false;
+        final requested = _syncRequested || _compareRequested;
+        final compare = !_syncRequested;
+        _syncRequested = _compareRequested = false;
+        if (data['name'] is String) name = plain(data['name']);
+        if (data['notice'] is String) notice = data['notice'];
+        saved = data['saved'] == true;
+        renewable = data['renewable'] == true;
+        connected = true;
+        failureStage = error = '';
+        _failures = 0;
+        // 缓存清单没有下载链接，直至用户主动同步才允许直装。
+        if (phase != 'done') phase = 'cached';
+        if (renewable) {
+          _schedule((data['renewIn'] as int? ?? 3300).clamp(15, 3600));
+        }
+        if (requested) {
+          await refresh(compare: compare);
+          return;
+        }
+        if (phase != 'done') notifyListeners();
+        return;
+      }
+      if (_checking && next == 'unchanged') {
+        _checking = false;
+        _checkAfter = _clock().add(_interval);
+        if (renewable) {
+          _schedule((data['renewIn'] as int? ?? 3300).clamp(15, 3600));
+        }
+        // 没变化就不换清单、不写缓存、不通知界面重新探测文件大小。
+        if (_syncRequested) {
+          _syncRequested = false;
+          await refresh();
+        }
+        return;
+      }
+      _renewingSession = _compareRequested = false;
       if (!const [
         'starting',
         'prompt',
@@ -834,6 +1033,7 @@ class MarketSession extends ChangeNotifier {
             ? key
             : '';
         _readList(data);
+        _checkAfter = _clock().add(_interval);
         connected = true;
         _failures = 0;
         error = failureStage = '';
@@ -843,7 +1043,12 @@ class MarketSession extends ChangeNotifier {
         }
       } else if (next == 'error') {
         error = data['message'] as String;
+        if (data['limited'] == true) {
+          _limitedUntil = _clock().add(_interval);
+          error = tr('商城请求受限，已暂停同步 5 分钟（HTTP 429）。');
+        }
         failureStage = data['stage'] as String? ?? '';
+        nextRenewal = (data['renewIn'] as int? ?? 3300).clamp(15, 3600);
         final value = data['xerr'];
         xboxError =
             xboxFailure && value is int && value >= 0 && value <= 0xffffffff
@@ -865,7 +1070,25 @@ class MarketSession extends ChangeNotifier {
       error = tr('未能读取账户服务的返回结果，请重试。');
     }
     if (seq != _sequence) return;
-    if (phase == 'error' && renewable) {
+    if (phase == 'error') {
+      _checkAfter = _clock().add(_interval);
+      _checking = _compareRequested = _renewingSession = _syncRequested = false;
+    } else if (_checking && phase == 'done') {
+      _checking = false;
+      if (_syncRequested) {
+        _syncRequested = false;
+        await refresh();
+        return;
+      }
+    }
+    if (phase == 'error' &&
+        renewable &&
+        connected &&
+        failureStage == 'inventory') {
+      _schedule(nextRenewal);
+    } else if (phase == 'error' && renewable && rateLimited) {
+      _schedule(_interval.inSeconds);
+    } else if (phase == 'error' && renewable) {
       const delays = [60, 120, 300, 900];
       _schedule(delays[_failures.clamp(0, delays.length - 1)]);
       _failures++;
@@ -876,7 +1099,9 @@ class MarketSession extends ChangeNotifier {
   void _clear() {
     _timer?.cancel();
     _auto?.cancel();
-    _due = null;
+    _checking = _compareRequested = _renewingSession = _syncRequested = false;
+    _checkAfter = _limitedUntil = null;
+    _originals = const {};
     _failures = 0;
     _sequence++;
     _playerKey = '';

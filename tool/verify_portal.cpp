@@ -24,7 +24,7 @@ int main() {
   if (!Open(nullptr, "device", Record) || opened != L"https://www.microsoft.com/devicelogin") return 2;
   if (!Open(nullptr, "microsoft", Record) || opened != L"https://account.microsoft.com/") return 3;
   if (!Open(nullptr, "xbox", Record) || opened != L"https://www.xbox.com/") return 4;
-  if (!Open(nullptr, "marketplace", Record) || opened != L"https://www.minecraft.net/zh-hans/marketplace") return 5;
+  if (!Open(nullptr, "marketplace", Record) || opened != L"https://dpswxz.com/bedrock") return 5;
   for (const char* page : {"", "clear", "https://example.invalid/", "link?code=TEST", "minecraft://openStore"})
     if (Open(nullptr, page, Record)) return 6;
   if (calls != 5) return 7;
@@ -38,6 +38,8 @@ int main() {
       opened != L"minecraft://openStore?openMarketplaceInventory=Owned") return 12;
   if (OpenOffer(nullptr, "11111111-1111-1111-1111-11111111111&", true, Record) ||
       OpenOffer(nullptr, "https://example.invalid/", false, Record) || calls != 8) return 13;
+  if (!OpenOffer(nullptr, "", false, Record) ||
+      opened != L"https://www.minecraft.net/zh-hans/marketplace") return 14;
   std::puts("Offer and library routes passed. No external program started.");
   status = 32;
   if (Open(nullptr, "link", Record)) return 8;

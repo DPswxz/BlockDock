@@ -82,6 +82,51 @@ void main() {
     temp.deleteSync(recursive: true);
   });
 
+  test('轻量文件比对覆盖商城、开发包、世界、模板和回收站，忽略其它缓存', () {
+    final local = Layout.custom(layout.account);
+    final trash = prefs.trashRoot(local);
+    StoreStamp capture() => libraryStamp(local, world.path, trash)!;
+    final start = capture();
+    expect(capture(), start);
+    final store = local.store!;
+    Directory(store).createSync(recursive: true);
+    final emptyStore = capture();
+    expect(emptyStore, isNot(start));
+    saveJson(p.join(store, 'unrelated.json'), {});
+    expect(capture(), emptyStore);
+    for (final file in [
+      p.join(store, 'behavior_packs', 'shop', 'manifest.json'),
+      p.join(
+        local.shared,
+        'development_resource_packs',
+        'dev',
+        'manifest.json',
+      ),
+      p.join(local.shared, 'behavior_packs', 'custom', 'manifest.json'),
+      p.join(world.path, 'resource_packs', 'embedded', 'manifest.json'),
+      p.join(
+        store,
+        'world_templates',
+        'temp',
+        'resource_packs',
+        'sub',
+        'manifest.json',
+      ),
+      p.join(trash, 'demo', 'info.json'),
+      p.join(world.path, Kind.resource.file),
+    ]) {
+      final before = capture();
+      saveJson(file, {'v': 1});
+      final added = capture();
+      expect(added, isNot(before), reason: file);
+      saveJson(file, {'v': 12345});
+      final edited = capture();
+      expect(edited, isNot(added), reason: file);
+      File(file).deleteSync();
+      expect(capture(), isNot(edited), reason: file);
+    }
+  });
+
   test('识别账号、Shared 与 UWP；未配置世界不会写入文件', () {
     final env = {'APPDATA': temp.path, 'LOCALAPPDATA': temp.path};
     final data = Layout.detect(environment: env).single;

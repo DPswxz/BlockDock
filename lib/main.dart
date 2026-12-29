@@ -15,6 +15,8 @@ import 'installer.dart';
 import 'model.dart';
 import 'market.dart';
 import 'mods.dart';
+import 'offer_covers.dart';
+import 'offer_sizes.dart';
 import 'replacement_dialog.dart';
 import 'sizes.dart';
 import 'shelf.dart';
@@ -182,12 +184,13 @@ typedef _Scan = ({
   Layout? layout,
   List<WorldTemplate> templates,
   StoreStamp? stamp,
+  bool storeScanned,
   List<World> worlds,
   World? world,
   Library lib,
   bool playing,
 });
-_Scan _scan((String?, String?) input) {
+_Scan _scan((String?, String?, String) input) {
   final choices = Layout.detect();
   final root = input.$1;
   Layout? layout = choices.where((d) => d.account == root).firstOrNull;
@@ -202,7 +205,14 @@ _Scan _scan((String?, String?) input) {
   return (
     choices: choices,
     layout: layout,
-    stamp: storeStamp(layout?.store),
+    stamp: layout == null
+        ? null
+        : libraryStamp(
+            layout,
+            selected?.path,
+            Preferences(input.$3).trashRoot(layout),
+          ),
+    storeScanned: storeReadable(layout?.store),
     templates: layout == null ? [] : WorldTemplate.scan(layout),
     worlds: worlds,
     world: selected,
@@ -224,6 +234,10 @@ void _cleanFiles(InstallBatch batch) => batch.dispose();
 String _create((Layout, NewWorld) args) => args.$2.create(args.$1);
 Future<String> _archive((Preferences, World) args) =>
     backupWorld(args.$1, args.$2);
+Future<SharePlan> _inspectShare((Layout, Mod) args) =>
+    SharePlan.inspect(args.$1, args.$2);
+Future<String?> _commitShare((Layout, SharePlan) args) =>
+    args.$2.commit(args.$1);
 RemovalPlan _inspectRemoval((Layout, Mod) args) =>
     RemovalPlan.inspect(args.$1, args.$2);
 void _remove((Layout, Preferences, RemovalPlan) args) =>
@@ -258,49 +272,33 @@ class _HomeState extends State<Home> {
   _ShelfTab shelfTab = _ShelfTab.library;
   bool get inLibrary => shelfTab == _ShelfTab.library;
   ModOrigin? installedOrigin;
+  bool _accountHidden = false;
+  SizeOrder _accountOrder = SizeOrder.normal;
+  OfferSizeCache? _sizeCache;
+  OfferCovers? _covers;
+  int _sizeGeneration = 0;
+  bool _waitingForSizes = false;
   AccountFilter offerFilter = AccountFilter.mods;
   final market = MarketSession();
   CatalogTransfer? _transfer;
   // 下载阶段只更新进度文字，保留底层列表、缩略图和滚动位置。
   final _downloadProgress = ValueNotifier<String>('');
-  bool _checkAfterGame = false;
-  StoreStamp? _storeStamp;
-
-  // 游戏可以从启动器直接打开。回到任一列表都要识别游戏新增或更新的包。
-  Future<void> _resumeLibrary() async {
-    final target = layout;
-    bool ready() =>
-        mounted &&
-        busy == null &&
-        layout == target &&
-        ModalRoute.of(context)?.isCurrent == true;
-    if (target == null || !ready()) return;
-    // 在游戏或浏览器购入商品后，商城目录没有写入新文件也需要刷新库。
-    if (showAccount && inLibrary && market.canRefreshLibrary) {
-      _checkAfterGame = false;
-      await refreshShelf(online: true);
-      return;
-    }
-    if (!_checkAfterGame) {
-      if (target.store == null) return;
-      final current = await _compute(storeStamp, target.store);
-      if (!ready() || mapEquals(_storeStamp, current)) {
-        return;
-      }
-    }
-    _checkAfterGame = false;
-    await work(tr('正在识别游戏中的商城文件'), () async {
-      await refresh(keep: true, keepFilters: true);
-    });
-    if (mounted) checkVisibleLinks();
-  }
+  StoreStamp? _localStamp;
+  bool _storeScanned = false;
+  bool _comparingLocal = false;
 
   bool _reportUpdates = false;
-  // 同步完成时商品实例会更新，链接检查结果只属于当前账户的本次同步。
+  // 增量同步复用未变的商品对象。手动刷新获取新对象，可重试之前失败的请求。
+  final _sizedOffers = Expando<bool>();
+  bool _pendingSizes = false;
   final _linkChecks = <AccountOffer, int>{};
   // 只有用户主动选择使用浏览器登录，才对这次设备代码请求打开一次网页。
   bool _openVerification = false;
   void _marketChanged() {
+    if (!market.hasList || market.scope != _covers?.scope) {
+      _covers?.dispose();
+      _covers = null;
+    }
     if (_openVerification && market.phase != 'starting') {
       _openVerification = false;
       if (mounted &&
@@ -312,9 +310,26 @@ class _HomeState extends State<Home> {
         unawaited(accountPage(market.verificationPage));
       }
     }
-    _linkChecks.removeWhere((item, _) => !market.offers.contains(item));
+    if (market.phase != 'done') {
+      ++_sizeGeneration;
+      _waitingForSizes = false;
+    }
+    _linkChecks.removeWhere(
+      (item, status) => status == -1 || !market.offers.contains(item),
+    );
+    // 切换目录期间先等待本机索引就绪，防止两个目录的清单混用。
+    if (market.scope != (layout?.key ?? '0000000000000000')) return;
+    if (showAccount && market.hasList) _bindSizeCache(layout?.key);
     repaint();
-    if (market.phase == 'done') checkVisibleLinks();
+    _pendingSizes = market.phase == 'done' && !showAccount;
+    if (market.phase == 'done' && showAccount) unawaited(prepareOfferSizes());
+  }
+
+  void _bindSizeCache(String? key) {
+    final scope = key ?? '0000000000000000';
+    if (_sizeCache?.scope != scope || _sizeCache?.game != market.version) {
+      _sizeCache = OfferSizeCache(prefs.home, scope, market.version);
+    }
   }
 
   Shelf shelf = Shelf.empty;
@@ -335,19 +350,39 @@ class _HomeState extends State<Home> {
   bool largestFirst = false;
   Map<String, int?> sizes = {};
   int _generation = 0;
-  Future<void> measurePacks() async {
+  Future<void> measurePacks({StoreStamp? previous}) async {
     final id = ++_generation;
-    final paths = [
-      ...library.packs,
-      if (showAccount)
-        for (final item in shelf.restorable) ...item.parts,
-    ].map((x) => x.path).whereType<String>().toSet().toList();
-    final totals = await _compute(scanSizes, paths);
+    final paths = <String>{
+      for (final pack in library.packs) ?pack.path,
+      if (showAccount) ...[
+        for (final item in shelf.restorable)
+          for (final part in item.parts) ?part.path,
+        for (final template in templates) template.path,
+      ],
+    }.toList();
+    final totals = <String, int?>{};
+    final current = _localStamp;
+    if (previous != null && current != null) {
+      final changed = {...previous.keys, ...current.keys}
+        ..removeWhere((key) => previous[key] == current[key]);
+      // 清单或目录变更时只重算涉及的包；模板内的子包也会影响模板总容量。
+      for (final path in paths) {
+        if (sizes[path] != null &&
+            current.containsKey(path) &&
+            !changed.any((key) => key == path || p.isWithin(path, key))) {
+          totals[path] = sizes[path];
+        }
+      }
+      paths.removeWhere(totals.containsKey);
+    }
+    if (paths.isNotEmpty) totals.addAll(await _compute(scanSizes, paths));
     if (id == _generation && mounted) repaint(() => sizes = totals);
   }
 
   int filter = 0;
   bool hiddenView = false;
+  final _notice = ValueNotifier<String?>(null);
+  Timer? _noticeTimer;
   String? busy = tr('正在读取游戏目录');
   bool get dirty => world != null && !world!.config.same(draft);
   bool get editable => world != null && world!.error == null;
@@ -359,10 +394,6 @@ class _HomeState extends State<Home> {
     super.initState();
     market.addListener(_marketChanged);
     lifecycle = AppLifecycleListener(
-      onResume: () {
-        market.resume();
-        _resumeLibrary();
-      },
       onExitRequested: () async {
         if (busy != null) return AppExitResponse.cancel;
         return await discard() ? AppExitResponse.exit : AppExitResponse.cancel;
@@ -382,6 +413,9 @@ class _HomeState extends State<Home> {
   @override
   void dispose() {
     _transfer?.cancel();
+    _covers?.dispose();
+    _noticeTimer?.cancel();
+    _notice.dispose();
     _downloadProgress.dispose();
     lifecycle.dispose();
     market.removeListener(_marketChanged);
@@ -429,10 +463,13 @@ class _HomeState extends State<Home> {
     String? selected,
     bool keep = false,
     bool keepFilters = false,
+    bool incremental = false,
   }) async {
+    final previous = incremental ? _localStamp : null;
     final data = await _compute(_scan, (
       root ?? layout?.account,
       selected ?? world?.path,
+      prefs.home,
     ));
     if (!mounted) return;
     final preserve = keep && dirty;
@@ -445,28 +482,36 @@ class _HomeState extends State<Home> {
         ? await _compute(_readShelf, (data.layout!, prefs, data.lib))
         : Shelf.empty;
     if (!mounted) return;
-    if (data.layout?.account != layout?.account) {
+    final switched = data.layout?.account != layout?.account;
+    if (switched) {
+      _accountHidden = false;
       accountSearch.clear();
       offerFilter = AccountFilter.mods;
     }
     await market.attach(data.layout?.key ?? '0000000000000000');
     if (!mounted) return;
+    if (showAccount) _bindSizeCache(data.layout?.key);
     repaint(() {
       shelf = index;
       choices = data.choices;
       layout = data.layout;
       worlds = data.worlds;
       world = data.world;
-      _storeStamp = data.stamp;
+      _localStamp = data.stamp;
+      _storeScanned = data.storeScanned;
       templates = data.templates;
       library = data.lib;
-      measurePacks();
       playing = data.playing;
       if (!preserve) {
         draft = world?.config.copy() ?? StackSet();
         if (!keepFilters) resetFilter();
       }
     });
+    final measurement = measurePacks(previous: switched ? null : previous);
+    if (showAccount) {
+      await measurement;
+      if (switched && market.phase == 'done') unawaited(prepareOfferSizes());
+    }
   }
 
   Future<void> work(String label, Future<void> Function() task) async {
@@ -485,6 +530,8 @@ class _HomeState extends State<Home> {
   Widget build(BuildContext context) {
     final size = MediaQuery.sizeOf(context);
     final slim = size.width < 1110;
+    late final mods = groups;
+    late final visibility = _visibility(mods.list);
     final pad = slim ? 14.0 : 22.0;
     return Scaffold(
       body: Stack(
@@ -542,10 +589,21 @@ class _HomeState extends State<Home> {
                                   children: [
                                     Expanded(
                                       flex: 55,
-                                      child: libraryPane(slim),
+                                      child: libraryPane(
+                                        slim,
+                                        mods.list,
+                                        visibility,
+                                      ),
                                     ),
                                     gap(slim ? 12 : 18),
-                                    Expanded(flex: 45, child: orderPane(slim)),
+                                    Expanded(
+                                      flex: 45,
+                                      child: orderPane(
+                                        slim,
+                                        mods,
+                                        visibility.hidden,
+                                      ),
+                                    ),
                                   ],
                                 ),
                               ),
@@ -555,6 +613,7 @@ class _HomeState extends State<Home> {
                 ),
               ],
             ),
+          noticeBar(),
           if (busy != null) ...[
             const ModalBarrier(dismissible: false, color: Color(0x89101010)),
             Center(

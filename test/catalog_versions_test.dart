@@ -69,37 +69,21 @@ void main() {
       hasLength(2),
     );
   });
-  test('旧文件域名的 HEAD 只标记 404 和 410，其余情况允许用户重试', () async {
-    var count = 0;
-    final legacy = delivery([file(xforge)]);
+  test('仅旧文件域名的 404 和 410 会标记失效', () {
+    final legacy = Uri.parse(xforge);
+    final modern = Uri.parse(generic);
     for (final code in [200, 403, 404, 405, 410, 500]) {
-      final result = await checkAttachment(
-        legacy,
-        head: (uri) async {
-          count++;
-          return code;
-        },
+      final headers = {
+        legacy: (status: code, bytes: null),
+        modern: (status: code, bytes: null),
+      };
+      expect(
+        missingAttachment([legacy], headers),
+        code == 404 || code == 410 ? code : null,
       );
-      expect(result, code == 404 || code == 410 ? code : null);
+      expect(missingAttachment([modern], headers), isNull);
     }
-    expect(
-      await checkAttachment(
-        delivery([file(generic)]),
-        head: (_) async {
-          count++;
-          return 404;
-        },
-      ),
-      isNull,
-    );
-    expect(count, 6);
-    expect(
-      await checkAttachment(
-        legacy,
-        head: (_) async => throw Exception('temporary'),
-      ),
-      isNull,
-    );
+    expect(missingAttachment([legacy], {}), isNull);
   });
   test('预计下载量只合计选中的附件，不支持读取长度时显示未知', () async {
     final d = delivery([

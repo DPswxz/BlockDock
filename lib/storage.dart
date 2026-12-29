@@ -94,27 +94,93 @@ class WorldTemplate {
   }
 }
 
-// 只比较商城清单的路径、修改时间和大小，切回窗口时无需遍历材质等资源文件。
-typedef StoreStamp = Map<String, (int, int)>;
-StoreStamp? storeStamp(String? store) {
-  if (store == null) return null;
-  final stamp = <String, (int, int)>{};
+// 商城安装条件独立判断，避免世界或回收站的读权限影响商城可用性。
+bool storeReadable(String? store) {
+  if (store == null || !Directory(store).existsSync()) return false;
   try {
-    if (!Directory(store).existsSync()) return null;
     for (final folder in [
       ...Kind.values.map((k) => k.folder),
       'world_templates',
     ]) {
-      final base = p.join(store, folder);
-      checkUnder(store, base);
+      checkUnder(store, p.join(store, folder));
+    }
+    return true;
+  } on FileSystemException {
+    return false;
+  } on Problem {
+    return false;
+  }
+}
+
+// 只读目录项和清单的元数据。普通进入不递归枚举材质、脚本和世界存档。
+typedef StoreStamp = Map<String, (int, int)>;
+StoreStamp? libraryStamp(Layout layout, String? activeWorld, String trash) {
+  final stamp = <String, (int, int)>{};
+  void mark(String path) {
+    noLink(path);
+    final stat = FileStat.statSync(path);
+    if (stat.type != FileSystemEntityType.notFound) {
+      stamp[path] = (stat.modified.microsecondsSinceEpoch, stat.size);
+    }
+  }
+
+  void pack(String path) {
+    mark(path);
+    mark(p.join(path, 'manifest.json'));
+  }
+
+  void folders(String root, {bool development = false}) {
+    for (final k in Kind.values) {
+      final base = p.join(
+        root,
+        development ? 'development_${k.folder}' : k.folder,
+      );
+      noLink(base);
+      for (final child in dirs(base)) {
+        pack(child.path);
+      }
+    }
+  }
+
+  try {
+    if (!Directory(layout.account).existsSync()) return null;
+    folders(layout.shared);
+    folders(layout.shared, development: true);
+    final store = layout.store;
+    if (store != null && Directory(store).existsSync()) {
+      noLink(store);
+      // 顶层目录可含商城的其它缓存，不把这些文件的变化计入模组变更。
+      stamp[store] = (0, 0);
+      folders(store);
+      final base = p.join(store, 'world_templates');
+      noLink(base);
       for (final dir in dirs(base)) {
-        final path = p.join(dir.path, 'manifest.json');
-        if (FileSystemEntity.typeSync(path, followLinks: false) !=
-            FileSystemEntityType.file) {
-          continue;
+        pack(dir.path);
+        mark(p.join(dir.path, 'level.dat'));
+        folders(dir.path);
+      }
+    }
+    noLink(layout.worlds);
+    for (final dir in dirs(layout.worlds)) {
+      final path = dir.path;
+      mark(p.join(path, 'level.dat'));
+      mark(p.join(path, 'levelname.txt'));
+      for (final k in Kind.values) {
+        mark(p.join(path, k.file));
+        if (path == activeWorld) {
+          mark(p.join(path, 'world_${k.code}_pack_history.json'));
         }
-        final stat = FileStat.statSync(path);
-        stamp[path] = (stat.modified.microsecondsSinceEpoch, stat.size);
+      }
+      if (path == activeWorld) {
+        mark(p.join(path, 'manifest.json'));
+        folders(path);
+      }
+    }
+    noLink(trash);
+    for (final dir in dirs(trash)) {
+      mark(p.join(dir.path, 'info.json'));
+      for (final child in dirs(dir.path)) {
+        pack(child.path);
       }
     }
     return stamp;
@@ -275,6 +341,8 @@ class Layout {
     final packs = <String, Pack>{};
     final warnings = <String>[];
     final names = <String, String>{};
+    final embedded = <String, String>{};
+    final blocked = <String>{};
     // 扫描本机已下载的商店包，模板只在匹配的世界显示。
     for (final k in Kind.values) {
       if (world != null) {
@@ -303,6 +371,13 @@ class Layout {
               continue;
             }
             final pack = Pack.read(packDir.path, k, src);
+            if (pack.protected ||
+                pack.globalOnly ||
+                (src != Source.world && src != Source.local)) {
+              blocked.add(pack.id);
+            } else if (src == Source.world) {
+              embedded[pack.key] = pack.id;
+            }
             names.putIfAbsent(pack.id, () => pack.name);
             packs.putIfAbsent(allCopies ? packDir.path : pack.key, () => pack);
           } catch (e) {
@@ -344,7 +419,8 @@ class Layout {
         final byName = a.name.toLowerCase().compareTo(b.name.toLowerCase());
         return byName != 0 ? byName : a.kind.index.compareTo(b.kind.index);
       });
-    return Library(list, names, warnings);
+    embedded.removeWhere((_, id) => blocked.contains(id));
+    return Library(list, names, warnings, embeddedKeys: embedded.keys.toSet());
   }
 }
 

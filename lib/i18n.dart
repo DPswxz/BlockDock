@@ -24,6 +24,58 @@ String nativeText(String message) {
 }
 
 const translations = <String, (String, String)>{
+  "合并世界副本": ("Merge world copies", "ワールド内のコピーを統合"),
+  "转为共享模组": ("Share across worlds", "共有アドオンに変換"),
+  "世界模板包含同 ID 的包，无法共享。": (
+    "A world template contains a pack with the same ID. Sharing is unavailable.",
+    "ワールドテンプレートに同じ ID のパックがあるため共有できません。",
+  ),
+  "检测到市场、开发或受保护的同 ID 包，无法共享。": (
+    "A Marketplace, development or protected pack has the same ID. Sharing is unavailable.",
+    "マーケットプレイス、開発用、または保護されたパックと ID が同じため共有できません。",
+  ),
+  "「{0}」存在版本、类型冲突或多个共享副本，已停止转换。": (
+    "“{0}” has conflicting versions, pack types or multiple shared copies. Sharing stopped.",
+    "「{0}」のバージョンや種類が異なるか、共有コピーが複数あるため変換を中止しました。",
+  ),
+  "「{0}」的同版本副本内容不同，已停止转换，所有文件均保留。": (
+    "Copies of “{0}” have the same version but different contents. All files were kept.",
+    "「{0}」の同じバージョンのコピーで内容が異なるため、すべてのファイルを残しました。",
+  ),
+  "转换中断，以下文件夹未能移回，请保留并检查。\n{0}": (
+    "Sharing stopped. Keep and check these folders that could not be moved back.\n{0}",
+    "変換を中止しました。元に戻せなかった以下のフォルダーを削除せずに確認してください。\n{0}",
+  ),
+  "正在核对世界副本": ("Checking world copies", "ワールド内のコピーを確認中"),
+  "未启用": ("Disabled", "無効"),
+  "部分启用": ("Partially enabled", "一部有効"),
+  "以下 {0} 个世界的副本将合并到共享目录。": (
+    "Copies in these worlds ({0}) will move to the shared folder.",
+    "以下の {0} 個のワールド内のコピーを共有フォルダーに統合します。",
+  ),
+  "只移除内容完全相同的副本，预计节省 {0}。": (
+    "Only identical copies will be removed, saving about {0}.",
+    "内容が完全に一致するコピーだけを削除し、約 {0} を節約します。",
+  ),
+  "所有世界均可选择启用。各世界原有的启用状态、子包和载入顺序保持不变。": (
+    "The mod will be available in all worlds. Each world keeps its activation settings, subpacks and load order.",
+    "すべてのワールドで利用可能になります。有効状態、サブパック、読み込み順はワールドごとに維持されます。",
+  ),
+  "以后单独复制存档时，请一并备份共享模组。": (
+    "When copying a world later, back up its shared mods too.",
+    "今後ワールドをコピーする際は共有アドオンもバックアップしてください。",
+  ),
+  "确认共享": ("Confirm sharing", "共有する"),
+  "正在合并到共享目录": ("Moving to the shared folder", "共有フォルダーに統合中"),
+  "已转为共享模组": ("Mod shared", "共有に変換しました"),
+  "重复文件未完全清理，请检查暂存目录。\n{0}": (
+    "Some duplicate files remain. Check the temporary folder.\n{0}",
+    "重複ファイルが残っています。一時フォルダーを確認してください。\n{0}",
+  ),
+  "「{0}」已共享，可在其他世界启用。": (
+    "“{0}” is shared and can be enabled in other worlds.",
+    "「{0}」を共有しました。他のワールドでも有効にできます。",
+  ),
   "刷新模组列表": ("Refreshing mods", "アドオン一覧を更新中"),
   "默认浏览器未打开": ("Couldn’t open the browser", "ブラウザーを開けませんでした"),
   "请检查 Windows 默认浏览器设置。": (
@@ -85,9 +137,9 @@ const translations = <String, (String, String)>{
   "查看登录进度": ("Sign-in progress", "ログイン状況"),
   "登录微软账号": ("Sign in with Microsoft", "Microsoft でログイン"),
   "浏览商城": ("Marketplace", "マーケット"),
-  "使用默认浏览器打开 Minecraft 中文商城": (
-    "Open Minecraft Marketplace in the default browser",
-    "既定のブラウザーでマーケットプレイスを開く",
+  "使用默认浏览器打开 dpswxz.com/bedrock": (
+    "Open dpswxz.com/bedrock in your default browser",
+    "既定のブラウザーで dpswxz.com/bedrock を開く",
   ),
   "账户与下载说明": ("Account and download help", "アカウントとダウンロードのヘルプ"),
   "登录和商城链接会在 Windows 默认浏览器中打开。请核对浏览器里选择的微软账号。断开方块仓不会退出浏览器或游戏中的账号。\n\n": (
@@ -126,9 +178,9 @@ const translations = <String, (String, String)>{
   "搜索名称或 UUID": ("Search names or UUIDs", "名前や UUID で検索"),
   "清空搜索": ("Clear search", "検索をクリア"),
   "全部": ("All", "すべて"),
-  "官方含免费和订阅内容。第三方含共享包、开发包及世界内的普通模组。": (
-    "Official includes free and subscription content. Third-party includes shared, development and world packs.",
-    "公式には無料・サブスクのコンテンツ、外部には共有・開発・ワールド内のパックが含まれます。",
+  "市场包括免费和订阅内容。外部包括共享包、开发包及世界内的普通模组。": (
+    "Marketplace includes free and subscription content. External includes shared, development and world packs.",
+    "マーケットには無料・サブスクのコンテンツ、外部には共有・開発・ワールド内のパックが含まれます。",
   ),
   "没有匹配结果": ("No matches", "一致する項目なし"),
   "请更换关键词或清空搜索。": (
@@ -317,9 +369,9 @@ const translations = <String, (String, String)>{
     "“{0}” in {1} is protected or has a different type. Automatic replacement is unavailable.",
     "「{1}」の「{0}」は保護されているか種類が異なるため自動置換できません。",
   ),
-  "「{0}」是商城包。请从「我的库」使用官方文件更新，不能用第三方文件覆盖。": (
-    "“{0}” is a store pack. Update from My Library using official files only.",
-    "「{0}」はストア商品です。ライブラリから公式ファイルで更新してください。",
+  "「{0}」来自市场。请在「我的库」更新，不能用外部文件覆盖。": (
+    "“{0}” is a Marketplace pack. Update it from My Library. External files cannot overwrite it.",
+    "「{0}」はマーケットの商品です。マイライブラリから更新してください。外部ファイルでは上書きできません。",
   ),
   "「{0}」需要配套更新，请同时选择行为包和资源包。": (
     "Select both behavior and resource packs to update “{0}”.",
@@ -485,6 +537,10 @@ const translations = <String, (String, String)>{
   "未发现可用更新": ("No updates found", "更新はありません"),
   "当前显示缓存。{0}": ("Showing cache. {0}", "キャッシュを表示中。{0}"),
   "正在检查更新…": ("Checking updates…", "更新を確認中…"),
+  "商城请求受限，已暂停同步 5 分钟（HTTP 429）。": (
+    "Marketplace rate limit reached. Sync paused for 5 minutes (HTTP 429).",
+    "マーケットプレイスの要求制限に達したため、同期を5分間停止しました（HTTP 429）。",
+  ),
   "正在同步库…": ("Syncing library…", "ライブラリを同期中…"),
   "可更新 {0}": ("Updates {0}", "更新 {0}"),
   "检查更新": ("Check for updates", "更新を確認"),
@@ -516,8 +572,8 @@ const translations = <String, (String, String)>{
   ),
   "商品类型   {0}": ("Type   {0}", "種類   {0}"),
   "本机状态   {0}": ("Local status   {0}", "ローカル状態   {0}"),
-  "在「模组库 → 第三方」找到了相同包 ID。导入文件的版本和商城版本可能不同。": (
-    "Third-party mods share these pack IDs. Imported versions may differ from the store.",
+  "在「模组库 → 外部」找到了相同包 ID。导入文件的版本和商城版本可能不同。": (
+    "External mods share these pack IDs. Imported versions may differ from the store.",
     "外部アドオンに同じパック ID があります。インポートした版とストア版が異なる場合があります。",
   ),
   "本机模板目录   {0}": ("Template folder   {0}", "テンプレート先   {0}"),
@@ -539,7 +595,22 @@ const translations = <String, (String, String)>{
     "BlockDock can download and verify the full set. Minecraft checks access.",
     "BlockDock で一式を取得して検証できます。利用権はゲームが確認します。",
   ),
-  "{0} 个包": ("{0} packs", "{0} パック"),
+  "按容量从大到小": ("Size · largest first", "容量の大きい順"),
+  "按容量从小到大": ("Size · smallest first", "容量の小さい順"),
+  "整套模组的本机占用": ("Total installed size", "インストール済みの合計サイズ"),
+  "回收站中的整套大小": ("Total size in Trash", "ごみ箱内の合計サイズ"),
+  "整套下载量（含已缓存文件）": (
+    "Full download size including cached files",
+    "ダウンロード総量（キャッシュ分を含む）",
+  ),
+  "大小未知": ("Size unknown", "容量不明"),
+  "正在读取模组容量…": ("Checking mod sizes…", "アドオンの容量を確認中…"),
+  "返回我的库": ("Back to My Library", "マイライブラリに戻る"),
+  "返回已安装": ("Back to Installed", "導入済みに戻る"),
+  "当前列表合计。已安装按本机占用，未安装按整套下载量。≥ 表示只统计了已知大小。": (
+    "Total for this list. Installed items use disk size, others use full download size. ≥ excludes unknown sizes.",
+    "表示中の合計。導入済みは使用容量、未導入はダウンロード総量です。≥ は容量不明の項目を除きます。",
+  ),
   "打开模板目录": ("Open template", "テンプレートを開く"),
   "本机详情": ("Local details", "詳細"),
   "详情": ("Details", "詳細"),
@@ -552,7 +623,10 @@ const translations = <String, (String, String)>{
     "容量とバージョンを確認してダウンロード",
   ),
   "先对比各包版本，确认后再下载": ("Compare versions before downloading", "バージョンを比較してダウンロード"),
-  "查看下载条件和官方商品页": ("View requirements and official listing", "入手条件と公式ページを見る"),
+  "查看下载条件和市场商品页": (
+    "View requirements and Marketplace listing",
+    "入手条件とマーケットの商品ページを見る",
+  ),
   "可直装": ("Direct install", "直接インストール可"),
   "目录未同步": ("Sync required", "要同期"),
   "商城未提供直装文件": ("No direct download", "直接取得不可"),
@@ -703,8 +777,8 @@ const translations = <String, (String, String)>{
     "「{0}」内に保存されています。変更や削除はこのワールドのコピーのみが対象です。",
   ),
   "当前世界": ("Current world", "現在のワールド"),
-  "这套文件位于{0}目录，可在「模组库 → 第三方」找到。": (
-    "Files in {0} are listed under Mods → Third-party.",
+  "这套文件位于{0}目录，可在「模组库 → 外部」找到。": (
+    "Files in {0} are listed under Mods → External.",
     "{0} のファイルは「アドオン → 外部」に表示されます。",
   ),
   "文件来自商城目录，可能包含免费或订阅内容。购买状态以游戏内为准。": (
@@ -839,7 +913,6 @@ const translations = <String, (String, String)>{
     "元のファイルが移動しました。再読み込みしてください。",
   ),
   "方块仓": ("BlockDock", "BlockDock"),
-  "正在识别游戏中的商城文件": ("Checking store files", "ストアのファイルを確認中"),
   "正在读取游戏目录": ("Reading game folder", "ゲームフォルダーを読み込み中"),
   "世界文件已变更。请先将当前调整保存为预设，再刷新。": (
     "World changed. Save edits as a preset before refreshing.",
@@ -860,7 +933,7 @@ const translations = <String, (String, String)>{
   "装扮": ("Cosmetic", "衣装"),
   "其他内容": ("Other", "その他"),
   "商城已装": ("Store install", "ストア版"),
-  "第三方已装": ("Third-party install", "外部版"),
+  "外部已装": ("External install", "外部版"),
   "部分同 ID": ("ID overlap", "一部 ID 重複"),
   "部分下载": ("Partial", "一部のみ"),
   "可恢复": ("Restorable", "復元可"),
@@ -873,8 +946,7 @@ const translations = <String, (String, String)>{
   "版本待核对": ("Check version", "要確認"),
   "模组": ("Mods", "アドオン"),
   "其它": ("Other", "その他"),
-  "未完整下载": ("Incomplete", "未取得"),
-  "本机已有": ("Local", "導入済み"),
+  "未下载": ("Not downloaded", "未ダウンロード"),
   "可更新": ("Updates", "更新"),
   "礼包": ("Bundle", "バンドル"),
   "上次同步": ("Last sync", "前回"),
@@ -950,16 +1022,15 @@ const translations = <String, (String, String)>{
     "ログイン情報の削除を確認できません。再試行してください。",
   ),
   "行为包": ("Behavior", "ビヘイビアー"),
-  "第三方": ("Third-party", "外部"),
-  "官方": ("Official", "公式"),
+  "外部": ("External", "外部"),
+  "市场": ("Marketplace", "マーケット"),
   "共享": ("Shared", "共有"),
   "开发": ("Dev", "開発"),
   "世界内": ("In world", "ワールド内"),
   "商店": ("Store", "ストア"),
   "模板": ("Template", "テンプレート"),
   "未找到": ("Missing", "不足"),
-  "第三方 · 开发": ("Third-party · Dev", "外部 · 開発"),
-  "官方商城": ("Store", "ストア"),
+  "外部 · 开发": ("External · Dev", "外部 · 開発"),
   "无效的包 UUID：{0}": ("Invalid pack UUID · {0}", "無効なパック UUID · {0}"),
   "包版本格式有误：{0}": ("Invalid pack version · {0}", "無効なバージョン · {0}"),
   "{0}配置不是列表，已停止读取": ("{0} settings must be a list", "{0} 設定が一覧ではありません"),
@@ -1068,8 +1139,8 @@ const translations = <String, (String, String)>{
     "直接取得不可 · HTTP {0}",
   ),
   "可直接安装。": ("Direct install available.", "直接インストールできます。"),
-  "本机已有相同 ID 的第三方包。可点「本机详情」查看文件及版本。请勿直接删除正在使用的文件。": (
-    "Third-party packs share these IDs. Check Local details. Avoid removing files in use.",
+  "本机已有相同 ID 的外部包。可点「本机详情」查看文件及版本。请勿直接删除正在使用的文件。": (
+    "External packs share these IDs. Check Local details. Avoid removing files in use.",
     "外部版に同じ ID があります。詳細を確認し、使用中のファイルは削除しないでください。",
   ),
   "可以先用默认浏览器查看商品。只有选择下方的游戏入口才会启动基岩版，仍需在游戏内点击「下载」。": (
@@ -1080,13 +1151,11 @@ const translations = <String, (String, String)>{
   "在浏览器中查看商品": ("View in browser", "ブラウザーで商品を見る"),
   "在游戏中打开已拥有": ("Open owned items in game", "ゲームで所有商品を開く"),
   "在游戏中打开商品": ("Open item in game", "ゲームで商品を開く"),
-  "下载完成后回到方块仓会重新检查文件。也可以手动刷新。": (
-    "Return after downloading to rescan automatically, or refresh manually.",
-    "取得後に戻ると自動で確認します。手動でも更新できます。",
+  "在游戏中下载完成后，请回到方块仓点击「刷新」。": (
+    "After downloading in the game, return to BlockDock and click Refresh.",
+    "ゲームでダウンロードしたら、BlockDock に戻り「再読み込み」を押してください。",
   ),
   "重试直装": ("Retry install", "再試行"),
-  "检查本机文件": ("Check local files", "ローカルを確認"),
-  "重新同步库": ("Sync library", "ライブラリを同期"),
   "请重新核对": ("Check again", "再確認"),
   "商城资料已变化，请重新打开商品。": (
     "Listing changed. Reopen the item.",
@@ -1138,8 +1207,8 @@ const translations = <String, (String, String)>{
     "Template v{0} goes in the store folder only. Existing worlds are unchanged. Minecraft verifies access.",
     "テンプレート v{0} をストアにのみ導入します。既存ワールドは変更せず、利用権はゲームが確認します。",
   ),
-  "同 ID 的第三方包将移入回收站，改用商城文件。": (
-    "Third-party packs with matching IDs move to Trash and are replaced by store files.",
+  "同 ID 的外部包将移入回收站，改用商城文件。": (
+    "External packs with matching IDs move to Trash and are replaced by store files.",
     "同じ ID の外部パックをごみ箱に移しストア版に置き換えます。",
   ),
   "部分商城版本低于本机，确认后会降级。": ("Some packs will be downgraded.", "一部のパックは旧版になります。"),
@@ -1284,8 +1353,8 @@ const translations = <String, (String, String)>{
     "Versions come from manifest.json and may differ from the item title.",
     "表示は manifest.json のバージョンです。商品名の数字と異なる場合があります。",
   ),
-  "将把同 ID 的第三方包移入回收站，改用本次下载的商城文件。使用权由游戏核验。": (
-    "Move matching third-party packs to Trash and install store files. Minecraft verifies access.",
+  "将把同 ID 的外部包移入回收站，改用本次下载的商城文件。使用权由游戏核验。": (
+    "Move matching external packs to Trash and install store files. Minecraft verifies access.",
     "同じ ID の外部版をごみ箱に移しストア版を導入します。利用権はゲームが確認します。",
   ),
   "有包比本机版本旧，覆盖安装会降级。": (

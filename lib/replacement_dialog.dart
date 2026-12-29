@@ -83,7 +83,7 @@ Widget _review(InstallBatch batch, {String? product, bool finalStep = false}) {
           compact: finalStep,
         ),
       if (converting) ...[
-        note(tr('将把同 ID 的第三方包移入回收站，改用本次下载的商城文件。使用权由游戏核验。'), color: peach),
+        note(tr('将把同 ID 的外部包移入回收站，改用本次下载的商城文件。使用权由游戏核验。'), color: peach),
         gap(6),
       ],
       if (batch.downgrade)

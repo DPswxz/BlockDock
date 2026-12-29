@@ -26,10 +26,10 @@ enum Kind {
   String get file => 'world_$folder.json';
 }
 
-// 来源按实际安装目录判断。同一 UUID 的导入副本仍属于第三方。
+// 来源按实际安装目录判断。同一 UUID 的导入副本仍属于外部。
 enum ModOrigin {
-  marketplace('官方'),
-  thirdParty('第三方');
+  marketplace('市场'),
+  thirdParty('外部');
 
   const ModOrigin(this._label);
   String get label => tr(_label);
@@ -40,7 +40,7 @@ enum Source {
   local('共享'),
   development('开发'),
   world('世界内'),
-  market('商店'),
+  market('市场'),
   template('模板'),
   unknown('未找到');
 
@@ -56,9 +56,8 @@ enum Source {
   };
 
   String get badgeLabel => switch (this) {
-    Source.local => tr('第三方'),
-    Source.development => tr('第三方 · 开发'),
-    Source.market => tr('官方商城'),
+    Source.local => ModOrigin.thirdParty.label,
+    Source.development => tr('外部 · 开发'),
     _ => label,
   };
 }
@@ -251,7 +250,14 @@ class Library {
   final List<Pack> packs;
   final Map<String, String> names;
   final List<String> warnings;
-  Library(this.packs, this.names, this.warnings);
+  // 同版本的共享包会优先展示，仍需保留当前世界内的副本信息。
+  final Set<String> embeddedKeys;
+  Library(
+    this.packs,
+    this.names,
+    this.warnings, {
+    this.embeddedKeys = const {},
+  });
   Pack lookup(Kind k, Ref ref) =>
       packs.where((x) => x.kind == k && x.matches(ref)).firstOrNull ??
       Pack(
