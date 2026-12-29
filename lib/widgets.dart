@@ -147,6 +147,119 @@ Widget fitLabel(Widget label) => FittedBox(
   child: label,
 );
 
+class DockSwitch extends StatelessWidget {
+  const DockSwitch({
+    super.key,
+    required this.title,
+    required this.subtitle,
+    required this.value,
+    required this.onChanged,
+  });
+
+  final String title, subtitle;
+  final bool value;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    const width = 60.0, height = 32.0;
+    const outline = BorderSide(color: bg, width: 2);
+    final track = GestureDetector(
+      onHorizontalDragUpdate: (details) {
+        final next = details.localPosition.dx >= width / 2;
+        if (next != value) onChanged(next);
+      },
+      child: SizedBox(
+        width: width,
+        height: height,
+        child: Stack(
+          children: [
+            Positioned.fill(
+              top: 4,
+              child: Container(
+                decoration: const BoxDecoration(
+                  border: Border.fromBorderSide(outline),
+                ),
+                child: Container(
+                  alignment: value
+                      ? Alignment.centerLeft
+                      : Alignment.centerRight,
+                  padding: const EdgeInsets.only(left: 12, right: 8),
+                  decoration: BoxDecoration(
+                    color: value ? accent : edge,
+                    border: const Border(
+                      top: BorderSide(color: Color(0x44ffffff), width: 2),
+                      bottom: BorderSide(color: Color(0x40000000), width: 2),
+                    ),
+                  ),
+                  child: value
+                      ? const SizedBox(
+                          width: 2,
+                          height: 12,
+                          child: ColoredBox(color: bg),
+                        )
+                      : Container(
+                          width: 10,
+                          height: 10,
+                          decoration: BoxDecoration(
+                            border: Border.all(color: muted, width: 2),
+                          ),
+                        ),
+                ),
+              ),
+            ),
+            AnimatedAlign(
+              duration: const Duration(milliseconds: 130),
+              curve: Curves.easeOut,
+              alignment: value ? Alignment.centerRight : Alignment.centerLeft,
+              child: Container(
+                width: 32,
+                height: height,
+                decoration: const BoxDecoration(
+                  color: ink,
+                  border: Border.fromBorderSide(outline),
+                ),
+                child: const DecoratedBox(
+                  decoration: BoxDecoration(
+                    border: Border(bottom: BorderSide(color: dim, width: 4)),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    return MergeSemantics(
+      child: Semantics(
+        toggled: value,
+        child: Tap(
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    txt(title, 14, ink, bold),
+                    gap(2),
+                    Text(subtitle, style: font(12.5, muted)),
+                  ],
+                ),
+              ),
+              gap(12),
+              track,
+            ],
+          ),
+          () => onChanged(!value),
+          padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 10),
+          fill: tile,
+          radius: 6,
+        ),
+      ),
+    );
+  }
+}
+
 Widget action(
   String label,
   IconData icon,
@@ -241,11 +354,26 @@ Widget empty(IconData icon, String title, String detail) => Center(
     ),
   ),
 );
+
+// 游戏会覆盖同一路径的世界缩略图。重新扫描后只需重载已更新的图片。
+class _WorldImage extends FileImage {
+  final DateTime modified;
+  const _WorldImage(super.file, this.modified);
+
+  @override
+  bool operator ==(Object other) =>
+      other is _WorldImage && super == other && modified == other.modified;
+
+  @override
+  int get hashCode => Object.hash(super.hashCode, modified);
+}
+
 Widget art(
   String? path,
   double size, {
   bool resource = false,
   bool world = false,
+  DateTime? modified,
 }) {
   Widget fallback() => Container(
     width: size,
@@ -279,12 +407,17 @@ Widget art(
     borderRadius: round(size / 5),
     child: path == null
         ? fallback()
-        : Image.file(
-            File(path),
+        : Image(
+            image: ResizeImage.resizeIfNeeded(
+              (size * 3).round(),
+              null,
+              modified == null
+                  ? FileImage(File(path))
+                  : _WorldImage(File(path), modified),
+            ),
             fit: BoxFit.cover,
             width: size,
             height: size,
-            cacheWidth: (size * 3).round(),
             errorBuilder: (_, _, _) => fallback(),
           ),
   );

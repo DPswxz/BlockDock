@@ -123,6 +123,11 @@ extension _Actions on _HomeState {
     }
   }
 
+  Future<void> refreshWorlds() => work(tr('正在读取世界'), () async {
+    await refresh(keep: true, keepFilters: true);
+    flash(tr('世界列表已刷新'));
+  });
+
   Future<void> selectWorld(World w) async {
     if (showAccount && w.path == world?.path) {
       closeAccount();
@@ -136,6 +141,7 @@ extension _Actions on _HomeState {
         showAccount = false;
         world = latest;
         library = lib;
+        market.localizeInstalled(library, templates);
         _localStamp = null;
         shelf = Shelf.empty;
         measurePacks();
@@ -210,7 +216,7 @@ extension _Actions on _HomeState {
   }
 
   String names(List<Pack> list) => list.resourcesFirst
-      .map((x) => '${x.name} · ${x.kind.label}  v${x.version}')
+      .map((x) => '${x.name}  ${x.kind.label}  v${x.version}')
       .join('\n');
   void hide(Mod mod) =>
       toggleHidden(mod.name, {for (final part in mod.parts) part.id});
@@ -314,6 +320,7 @@ extension _Actions on _HomeState {
 
   Future<void> savePreset() async {
     if (!editable) return;
+    final preset = draft.forPreset();
     var name = '';
     final value = await showDialog<String>(
       context: context,
@@ -332,7 +339,7 @@ extension _Actions on _HomeState {
               children: [
                 note(
                   tr("保存当前 {0} 个模组的版本、子包选项与载入顺序。", [
-                    groups.ordered(draft).length,
+                    groups.ordered(preset).length,
                   ]),
                 ),
                 gap(14),
@@ -340,7 +347,7 @@ extension _Actions on _HomeState {
                   autofocus: true,
                   maxLength: 36,
                   style: font(14),
-                  decoration: InputDecoration(hintText: tr('例如   生存 · 农场与家具')),
+                  decoration: InputDecoration(hintText: tr('例如   生存  农场与家具')),
                   onChanged: (v) => update(() => name = v.trim()),
                   onSubmitted: (_) => submit(),
                 ),
@@ -354,7 +361,7 @@ extension _Actions on _HomeState {
       ),
     );
     if (value == null) return;
-    await storePreset(value, draft.copy());
+    await storePreset(value, preset);
   }
 
   Future<void> storePreset(String name, StackSet? value) async {
@@ -392,16 +399,17 @@ extension _Actions on _HomeState {
     }
     if (!editable) return message(tr('无法载入'), tr('请先选择可用的世界。'));
     if (action == 'update') {
+      final preset = draft.forPreset();
       if (await ask(
         tr('覆盖预设'),
-        tr("将用当前的 {0} 个模组和载入顺序覆盖「{1}」。", [groups.ordered(draft).length, name]),
+        tr("将用当前的 {0} 个模组和载入顺序覆盖「{1}」。", [groups.ordered(preset).length, name]),
         tr('确认覆盖'),
       )) {
-        await storePreset(name, draft.copy());
+        await storePreset(name, preset);
       }
       return;
     }
-    await preview(prefs.presets[name]!, name);
+    await preview(prefs.presets[name]!.forPreset(), name);
   }
 
   Future<void> preview(StackSet target, String name) async {
@@ -558,7 +566,7 @@ extension _Actions on _HomeState {
       showAccount = false;
       final mods = groups.list.where((m) => packs.any(m.contains)).toList();
       resetFilter();
-      final report = mods.map((m) => '${m.name} · ${m.type}').join('\n');
+      final report = mods.map((m) => '${m.name}  ${m.type}').join('\n');
       if (result.replaced) {
         await message(
           tr('替换完成'),
@@ -595,13 +603,13 @@ extension _Actions on _HomeState {
           ? tr('部分启用')
           : tr('未启用');
       final info = [
-        '${plan.mod.name}   ·   ${sizeText(plan.bytes)}',
+        '${plan.mod.name}  ${sizeText(plan.bytes)}',
         plan.mod.parts.resourcesFirst
             .map((x) => '${x.kind.label} v${x.version}')
-            .join('   ·   '),
+            .join('  '),
         '',
         tr('以下 {0} 个世界的副本将合并到共享目录。', [plan.worlds.length]),
-        for (final w in plan.worlds) '${w.name}   ·   ${status(w)}',
+        for (final w in plan.worlds) '${w.name}  ${status(w)}',
         '',
         if (plan.savedBytes > 0)
           tr('只移除内容完全相同的副本，预计节省 {0}。', [sizeText(plan.savedBytes)]),
@@ -631,7 +639,7 @@ extension _Actions on _HomeState {
       final plan = await _compute(_inspectRemoval, (target, mod));
       final count = plan.changes.length;
       final info = [
-        '${mod.name}   ·   ${sizeText(mod.bytes(sizes))}',
+        '${mod.name}  ${sizeText(mod.bytes(sizes))}',
         for (final x in mod.parts.resourcesFirst)
           '${x.kind.label}   v${x.version}   ${sizeText(sizes[x.path])}',
         if (plan.worldId != null)

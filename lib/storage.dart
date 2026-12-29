@@ -9,6 +9,7 @@ import 'package:path/path.dart' as p;
 
 import 'model.dart';
 import 'game_process.dart';
+import 'world_metadata.dart';
 export 'game_process.dart' show gameRunning;
 
 String unique() =>
@@ -22,12 +23,12 @@ List<Directory> dirs(String dir) => Directory(dir).existsSync()
 void noLink(String path) {
   if (FileSystemEntity.typeSync(path, followLinks: false) ==
       FileSystemEntityType.link) {
-    throw Problem(tr("不支持链接目录或文件：{0}", [path]));
+    throw Problem.localized("不支持链接目录或文件：{0}", [path]);
   }
 }
 
 void checkUnder(String base, String path) {
-  if (!p.isWithin(base, path)) throw Problem(tr('目录不在指定范围内。'));
+  if (!p.isWithin(base, path)) throw Problem.localized('目录不在指定范围内。');
   noLink(base);
   var parent = path;
   while (!p.equals(parent, base)) {
@@ -56,8 +57,24 @@ void requireClosed() {
 }
 
 class WorldTemplate {
-  final String id, version, path;
-  WorldTemplate(this.id, this.version, this.path);
+  final String id, version, path, _title;
+  final Map<String, String> _localizedNames;
+  Map<String, String>? _displayNames;
+  Map<String, String> get localizedNames => _displayNames ?? _localizedNames;
+  void useStoreTitles(Map<String, String>? titles) {
+    _displayNames = withStoreTitles(_localizedNames, titles);
+  }
+
+  String get title => localizedName(localizedNames, _title);
+  final bool canCreate;
+  WorldTemplate(
+    this.id,
+    this.version,
+    this.path, {
+    this._title = '',
+    this._localizedNames = const {},
+    this.canCreate = false,
+  });
   static WorldTemplate read(String path) {
     final manifest = readObject(p.join(path, 'manifest.json'), lenient: true);
     final header = manifest['header'] as Json;
@@ -68,10 +85,30 @@ class WorldTemplate {
         File(p.join(path, 'level.dat')).lengthSync() == 0) {
       throw Problem(tr('模板缺少世界模块或 level.dat，未安装。'));
     }
+    var title = '';
+    try {
+      final name = p.join(path, 'levelname.txt');
+      noLink(name);
+      title = plain(readSmall(name, limit: 4096));
+    } catch (_) {}
+    final key = plain(header['name']?.toString() ?? '');
+    final names = readPackTexts(path, {key})[key] ?? const <String, String>{};
+    if (title == 'pack.name' || (title == key && names.isNotEmpty)) title = '';
+    if (title.isEmpty && names.isEmpty) {
+      title = key.isEmpty || key == 'pack.name' ? p.basename(path) : key;
+    }
     return WorldTemplate(
       parseId(header['uuid']),
       versionParts(header['version']).join('.'),
       path,
+      title: title,
+      localizedNames: names,
+      // 只有可自定义的随机种子模板才适合建立新的空地形数据库。
+      canCreate:
+          header['allow_random_seed'] == true &&
+          (header['lock_template_options'] ?? false) == false &&
+          FileSystemEntity.typeSync(p.join(path, 'db'), followLinks: false) ==
+              FileSystemEntityType.notFound,
     );
   }
 
@@ -91,6 +128,65 @@ class WorldTemplate {
       }
     }
     return result;
+  }
+
+  // 从商城模板创建的存档通常只在 level.dat 中保留模板标识。
+  // 旧存档仍可使用根目录清单，不能按世界名称推断模板。
+  static List<WorldTemplate> matching(
+    Layout layout,
+    World world,
+    List<LocalizedText> warnings,
+  ) {
+    if (layout.store == null) return [];
+    try {
+      var id = world.metadata.templateId;
+      if (id == null) {
+        final manifest = p.join(world.path, 'manifest.json');
+        if (!File(manifest).existsSync()) return [];
+        checkUnder(world.path, manifest);
+        id = parseId(readObject(manifest, lenient: true)['header']['uuid']);
+      }
+      final version = world.metadata.templateVersion;
+      return [
+        for (final t in scan(layout))
+          if (t.id == id && (version == null || t.version == version)) t,
+      ];
+    } catch (_) {
+      warnings.add(const LocalizedText('无法读取世界模板的包清单'));
+      return [];
+    }
+  }
+
+  Iterable<Pack> packs(List<LocalizedText> warnings) sync* {
+    for (final k in Kind.values) {
+      final folder = p.join(path, k.folder);
+      try {
+        checkUnder(path, folder);
+        yield* _readPacks(folder, k, Source.template, warnings);
+      } catch (_) {
+        warnings.add(const LocalizedText('无法读取世界模板的包清单'));
+      }
+    }
+  }
+}
+
+Iterable<Pack> _readPacks(
+  String folder,
+  Kind kind,
+  Source source,
+  List<LocalizedText> warnings,
+) sync* {
+  for (final dir in dirs(folder)) {
+    try {
+      final manifest = p.join(dir.path, 'manifest.json');
+      if (!File(manifest).existsSync()) continue;
+      noLink(manifest);
+      yield Pack.read(dir.path, kind, source);
+    } catch (e) {
+      warnings.add(
+        LocalizedText('{0}  {1}', [p.basename(dir.path), scanError(e)]),
+      );
+    }
   }
 }
 
@@ -157,6 +253,10 @@ StoreStamp? libraryStamp(Layout layout, String? activeWorld, String trash) {
       for (final dir in dirs(base)) {
         pack(dir.path);
         mark(p.join(dir.path, 'level.dat'));
+        mark(p.join(dir.path, 'levelname.txt'));
+        for (final k in Kind.values) {
+          mark(p.join(dir.path, k.file));
+        }
         folders(dir.path);
       }
     }
@@ -245,7 +345,7 @@ class Layout {
       if (Directory(legacy).existsSync() &&
           (modern.isEmpty ||
               dirs(p.join(legacy, 'minecraftWorlds')).isNotEmpty)) {
-        result.add(Layout(legacy, legacy, '$label · UWP'));
+        result.add(Layout(legacy, legacy, '$label  UWP'));
       }
     }
     return result;
@@ -286,7 +386,7 @@ class Layout {
     final result = [
       for (final d in dirs(worlds))
         if (File(p.join(d.path, 'level.dat')).existsSync()) World.read(d.path),
-    ];
+    ]..removeWhere((world) => world.metadata.incomplete);
     result.sort((a, b) => b.modified.compareTo(a.modified));
     return result;
   }
@@ -339,10 +439,23 @@ class Layout {
     bool allCopies = false,
   }) {
     final packs = <String, Pack>{};
-    final warnings = <String>[];
-    final names = <String, String>{};
+    final warnings = <LocalizedText>[];
+    final names = <String, PackText>{};
     final embedded = <String, String>{};
     final blocked = <String>{};
+    void add(Pack pack) {
+      if (pack.protected ||
+          pack.globalOnly ||
+          (pack.source != Source.world && pack.source != Source.local)) {
+        blocked.add(pack.id);
+      } else if (pack.source == Source.world) {
+        embedded[pack.key] = pack.id;
+      }
+      names[pack.id] =
+          names[pack.id]?.withFallback(pack.nameText) ?? pack.nameText;
+      packs.putIfAbsent(allCopies ? pack.path! : pack.key, () => pack);
+    }
+
     // 扫描本机已下载的商店包，模板只在匹配的世界显示。
     for (final k in Kind.values) {
       if (world != null) {
@@ -351,39 +464,19 @@ class Layout {
           try {
             for (final x in readObject(history)['packs']) {
               final id = parseId(x['uuid']);
-              final name = x['name'];
-              if (name is Map) {
-                names[id] = plain(
-                  (name['zh_CN'] ?? name['en_US'] ?? name.values.first)
-                      .toString(),
-                );
-              }
+              final text = PackText.fromJson(x['name']);
+              if (text.original.isEmpty && text.translations.isEmpty) continue;
+              names[id] = names[id] == null
+                  ? text
+                  : text.withFallback(names[id]!);
             }
           } catch (_) {
-            warnings.add(tr("无法读取{0}历史名称", [k.label]));
+            warnings.add(LocalizedText("无法读取{0}历史名称", [k.labelText]));
           }
         }
       }
       void scanDir(String dir, Source src) {
-        for (final packDir in dirs(dir)) {
-          try {
-            if (!File(p.join(packDir.path, 'manifest.json')).existsSync()) {
-              continue;
-            }
-            final pack = Pack.read(packDir.path, k, src);
-            if (pack.protected ||
-                pack.globalOnly ||
-                (src != Source.world && src != Source.local)) {
-              blocked.add(pack.id);
-            } else if (src == Source.world) {
-              embedded[pack.key] = pack.id;
-            }
-            names.putIfAbsent(pack.id, () => pack.name);
-            packs.putIfAbsent(allCopies ? packDir.path : pack.key, () => pack);
-          } catch (e) {
-            warnings.add('${p.basename(packDir.path)} · $e');
-          }
-        }
+        _readPacks(dir, k, src, warnings).forEach(add);
       }
 
       scanDir(p.join(shared, k.folder), Source.local);
@@ -391,25 +484,11 @@ class Layout {
       if (world != null) scanDir(p.join(world.path, k.folder), Source.world);
       if (store != null && includeStore) {
         scanDir(p.join(store!, k.folder), Source.market);
-        if (world != null &&
-            File(p.join(world.path, 'manifest.json')).existsSync()) {
-          try {
-            final id = parseId(
-              readObject(p.join(world.path, 'manifest.json'))['header']['uuid'],
-            );
-            for (final t in dirs(p.join(store!, 'world_templates'))) {
-              if (!File(p.join(t.path, 'manifest.json')).existsSync()) continue;
-              if (readObject(
-                    p.join(t.path, 'manifest.json'),
-                  )['header']['uuid'].toString().toLowerCase() ==
-                  id) {
-                scanDir(p.join(t.path, k.folder), Source.template);
-              }
-            }
-          } catch (_) {
-            warnings.add(tr('无法读取世界模板的包清单'));
-          }
-        }
+      }
+    }
+    if (includeStore && world != null) {
+      for (final t in WorldTemplate.matching(this, world, warnings)) {
+        t.packs(warnings).forEach(add);
       }
     }
     final list = packs.values.toList()
@@ -420,22 +499,37 @@ class Layout {
         return byName != 0 ? byName : a.kind.index.compareTo(b.kind.index);
       });
     embedded.removeWhere((_, id) => blocked.contains(id));
-    return Library(list, names, warnings, embeddedKeys: embedded.keys.toSet());
+    return Library.withNames(
+      list,
+      names,
+      warnings,
+      embeddedKeys: embedded.keys.toSet(),
+    );
   }
 }
 
 class World {
   final String path, name;
+  late final metadata = WorldMetadata.read(path);
   final DateTime modified;
   final StackSet config;
   final Map<Kind, List<int>?> raw;
-  final String? error;
-  World(this.path, this.name, this.modified, this.config, this.raw, this.error);
+  final LocalizedText? _error;
+  String? get error => _error?.value;
+  World(
+    this.path,
+    this.name,
+    this.modified,
+    this.config,
+    this.raw,
+    this._error,
+  );
   String get id => p.basename(path);
-  String? get icon {
-    final f = File(p.join(path, 'world_icon.jpeg'));
-    return f.existsSync() ? f.path : null;
-  }
+  late final _iconFile = File(p.join(path, 'world_icon.jpeg'));
+  late final _iconStat = _iconFile.statSync();
+  String? get icon =>
+      _iconStat.type == FileSystemEntityType.file ? _iconFile.path : null;
+  DateTime get iconModified => _iconStat.modified;
 
   factory World.read(String path) {
     final level = File(p.join(path, 'level.dat'));
@@ -447,14 +541,14 @@ class World {
     final raw = <Kind, List<int>?>{};
     final map = <String, dynamic>{};
     StackSet config = StackSet();
-    String? error;
+    LocalizedText? error;
     try {
-      if (!level.existsSync()) throw Problem(tr('缺少 level.dat'));
+      if (!level.existsSync()) throw Problem.localized('缺少 level.dat');
       for (final k in Kind.values) {
         final file = File(p.join(path, k.file));
         noLink(file.path);
         if (file.existsSync() && file.lengthSync() > 8 * 1024 * 1024) {
-          throw Problem(tr('配置文件过大'));
+          throw Problem.localized('配置文件过大');
         }
         final bytes = raw[k] = file.existsSync()
             ? file.readAsBytesSync()
@@ -463,7 +557,7 @@ class World {
       }
       config = StackSet.parse(map);
     } catch (e) {
-      error = tr("无法读取世界配置，已保护原文件。\n{0}", [e]);
+      error = LocalizedText("无法读取世界配置，已保护原文件。\n{0}", [scanError(e)]);
     }
     return World(
       path,

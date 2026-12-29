@@ -81,20 +81,28 @@ Map<String, CatalogPack> _catalogVersions(Json item, Set<String> owned) {
 }
 
 class AccountOffer {
-  final String id, title, type, creator;
+  final String id, _originalTitle, type, creator;
+  final Map<String, String> titles;
+  String get title => localizedName(titles, _originalTitle);
   final Set<String> packIds, skinIds;
   final Map<String, CatalogPack> versions;
   final bool incomplete;
   final CatalogDelivery delivery;
   final Uri? thumbnail;
-  final Set<String> bundleNames;
+  final Set<AccountOffer> _bundles;
+  Set<String> get bundleNames => {
+    for (final parent in _bundles)
+      if (parent.title.isNotEmpty) parent.title,
+  };
   // 平台版本记录会与附送模组共享包 ID。只匹配整条平台标题，
   // 不按 Durable 关键字过滤正常模组、礼包或 PersonaDurable 装扮。
   static final _platformTitle = RegExp(
     r'^minecraft for .+ durable(?: v?\d+(?:\.\d+)*)?$',
     caseSensitive: false,
   );
-  bool get _platformRecord => _platformTitle.hasMatch(title);
+  bool get _platformRecord =>
+      _platformTitle.hasMatch(_originalTitle) ||
+      titles.values.any(_platformTitle.hasMatch);
 
   bool get bundle => type.toLowerCase().contains('bundle');
   bool get completeIds =>
@@ -111,7 +119,8 @@ class AccountOffer {
       delivery.available;
   AccountOffer._(
     this.id,
-    this.title,
+    this._originalTitle,
+    this.titles,
     this.type,
     this.creator,
     this.packIds,
@@ -120,22 +129,25 @@ class AccountOffer {
     this.incomplete,
     this.delivery,
     this.thumbnail, [
-    this.bundleNames = const {},
+    this._bundles = const {},
   ]);
-  AccountOffer _withBundles(Set<String> names, {Set<String>? remaining}) =>
-      AccountOffer._(
-        id,
-        title,
-        type,
-        creator,
-        remaining == null ? packIds : Set.unmodifiable(remaining),
-        skinIds,
-        versions,
-        incomplete,
-        delivery,
-        thumbnail,
-        Set.unmodifiable(names),
-      );
+  AccountOffer _withBundles(
+    Set<AccountOffer> parents, {
+    Set<String>? remaining,
+  }) => AccountOffer._(
+    id,
+    _originalTitle,
+    titles,
+    type,
+    creator,
+    remaining == null ? packIds : Set.unmodifiable(remaining),
+    skinIds,
+    versions,
+    incomplete,
+    delivery,
+    thumbnail,
+    Set.unmodifiable(parents),
+  );
   factory AccountOffer.parse(Json item, {String version = '1.26.71'}) {
     String read(String key) => plain((item[key] as String?) ?? '');
     final raw = (item['packIds'] as List).cast<String>();
@@ -145,9 +157,11 @@ class AccountOffer {
         .toSet();
     final skins = _skinIds(item, ids);
     ids.removeAll(skins);
+    final titles = PackText.fromJson(item['titles']).translations;
     return AccountOffer._(
       read('id'),
       read('name'),
+      Map.unmodifiable(titles),
       read('type'),
       read('creator'),
       Set.unmodifiable(ids),
@@ -163,13 +177,16 @@ class AccountOffer {
   // 同一商品有社区译名和商城译名。别名只参与展示与搜索，不影响包匹配或版本判断。
   static const _aliases = {
     '5f790e2c-51d8-4765-bfd0-ca52c1e0f05f': (
-      title: '更多生物群系 · Biomes O’ Plenty',
+      title: '更多生物群系  Biomes O’ Plenty',
       keywords: "更多生物群系 更多生物群落 丰盛的生物群落 biomes o' plenty biomes o’ plenty biomes o plenty biomes o'plenty",
     ),
   };
   String? get alias => _aliases[id.toLowerCase()]?.title;
   String get displayName {
     final preferred = alias;
+    if (appLanguage == 'ja' && nameTranslation(titles, 'ja') != null) {
+      return title;
+    }
     if (preferred != null) return tr(preferred);
     if (title.isNotEmpty) return title;
     return id.isEmpty ? tr('未命名商品') : tr("商品 {0}", [id]);
@@ -189,7 +206,7 @@ class AccountOffer {
   bool matches(String query) =>
       query.isEmpty ||
       (_aliases[id.toLowerCase()]?.keywords.contains(query) ?? false) ||
-      '$title $creator $id $type $label ${packIds.join(' ')}'
+      '$_originalTitle ${titles.values.join(' ')} $creator $id $type $label ${packIds.join(' ')}'
           .toLowerCase()
           .contains(query);
 }
@@ -197,11 +214,11 @@ class AccountOffer {
 // 礼包只提供归属。名称、版本和下载附件始终来自同一条独立商品记录。
 List<AccountOffer> resolveOffers(List<AccountOffer> raw) {
   final bundles = raw.where((o) => o.bundle).toList();
-  final names = <String, Set<String>>{};
+  final bundlesById = <String, Set<AccountOffer>>{};
   for (final b in bundles) {
+    if (b.title.isEmpty) continue;
     for (final id in b.packIds.where(validApplication)) {
-      final titles = names.putIfAbsent(id, () => <String>{});
-      if (b.title.isNotEmpty) titles.add(b.title);
+      (bundlesById[id] ??= {}).add(b);
     }
   }
   final result = <AccountOffer>[];
@@ -224,16 +241,14 @@ List<AccountOffer> resolveOffers(List<AccountOffer> raw) {
   }
   for (final o in children.values) {
     claimed.addAll(o.packIds);
-    final parents = {for (final id in o.packIds) ...?names[id]};
+    final parents = {for (final id in o.packIds) ...?bundlesById[id]};
     result.add(parents.isEmpty ? o : o._withBundles(parents));
   }
   for (final b in bundles) {
     final rest = b.packIds.difference(claimed);
     if (rest.isEmpty && b.completeIds) continue;
     claimed.addAll(rest.where(validApplication));
-    result.add(
-      b._withBundles({if (b.title.isNotEmpty) b.title}, remaining: rest),
-    );
+    result.add(b._withBundles({if (b.title.isNotEmpty) b}, remaining: rest));
   }
   return result;
 }
@@ -329,14 +344,29 @@ class OfferMatch {
 
   Mod? get _local => groups.length == 1 ? groups.single : restorable?.mod;
   String get title {
-    if (offer.alias != null) return offer.displayName;
     final m = _local;
-    if (m != null &&
-        m.name.isNotEmpty &&
-        (offer.bundle ||
-            offer.bundleNames.isNotEmpty && m.source == Source.market ||
-            offer.title.isEmpty)) {
-      return m.name;
+    // 只有礼包记录时，展示具体的本地模组名，不能用礼包标题覆盖子项。
+    if (offer.bundle && m != null && m.name.isNotEmpty) return m.name;
+    if (offer.alias != null) return offer.displayName;
+    if (nameTranslation(offer.titles, appLanguage) != null) return offer.title;
+    // 旧缓存只存了一个名称，优先从匹配的本地文件中补齐当前语言。
+    final localNames = localTemplate?.localizedNames ?? m?.localizedNames;
+    final localTitle = localTemplate?.title ?? m?.name;
+    if (localTitle != null && localTitle.isNotEmpty) {
+      if (localNames != null &&
+          nameTranslation(localNames, appLanguage) != null) {
+        return localTitle;
+      }
+      if (offer.title.isEmpty ||
+          (offer.titles.isEmpty &&
+              offer._bundles.isNotEmpty &&
+              m?.source == Source.market) ||
+          (appLanguage != 'zh' &&
+              nameTranslation(offer.titles, 'en') == null &&
+              localNames != null &&
+              nameTranslation(localNames, 'en') != null)) {
+        return localTitle;
+      }
     }
     return offer.displayName;
   }
@@ -357,14 +387,13 @@ class OfferMatch {
       ? (_local == null
             ? tr('礼包')
             : _local!.pair
-            ? '附加包'
+            ? tr('附加包')
             : _local!.type)
       : offer.label;
   bool matches(String q) =>
       offer.matches(q) ||
-      '$title $creator $label ${offer.bundleNames.join(" ")}'
-          .toLowerCase()
-          .contains(q);
+      offer._bundles.any((b) => b.matches(q)) ||
+      '$title $creator $label'.toLowerCase().contains(q);
 
   late final List<PackComparison> comparisons = [
     for (final id in offer.packIds) _compare(id),
@@ -581,7 +610,7 @@ class OfferIndex {
         (parts[m?.key] ??= <String>{}).add(id);
       }
       for (final ids in parts.values) {
-        final row = compare(o._withBundles(o.bundleNames, remaining: ids));
+        final row = compare(o._withBundles(o._bundles, remaining: ids));
         if (row != null) yield row;
       }
     }
@@ -718,7 +747,8 @@ class MarketSession extends ChangeNotifier {
 
   int _sequence = 0;
   Timer? _timer;
-  String phase = 'idle', name = '', code = '', error = '';
+  String phase = 'idle', name = '', code = '', _error = '';
+  String get error => nativeText(_error);
   String appId = '', version = '1.26.71';
   String verificationPage = '';
   String get verificationAddress => switch (verificationPage) {
@@ -757,10 +787,28 @@ class MarketSession extends ChangeNotifier {
     _ => '',
   };
   bool connected = false, saved = false, renewable = false;
-  String notice = '';
+  String _notice = '';
+  String get notice => nativeText(_notice);
   DateTime? updated;
   bool _renewingSession = false, _syncRequested = false;
   List<AccountOffer> offers = const [];
+  final _titlesById = <String, AccountOffer?>{};
+
+  // 商城只补充展示用的译名。只接受唯一商品，保留原清单用于分类和安装校验。
+  void localizeInstalled(Library library, List<WorldTemplate> templates) {
+    for (final pack in library.packs) {
+      if (pack.source != Source.market) continue;
+      final offer = _titlesById[pack.id];
+      pack.useStoreTitles(offer != null && offer.mod ? offer.titles : null);
+    }
+    for (final template in templates) {
+      final offer = _titlesById[template.id];
+      template.useStoreTitles(
+        offer != null && offer.template ? offer.titles : null,
+      );
+    }
+  }
+
   // 独立模组已经全部解析的礼包保留一条归属记录，不参与安装和更新。
   List<AccountOffer> resolvedBundles = const [];
   Timer? _auto;
@@ -813,7 +861,7 @@ class MarketSession extends ChangeNotifier {
             reused.contains(item.id) &&
             identical(item.delivery, old.delivery) &&
             setEquals(item.packIds, old.packIds) &&
-            setEquals(item.bundleNames, old.bundleNames)) {
+            setEquals(item._bundles, old._bundles)) {
           parsed[i] = old;
         }
       }
@@ -830,7 +878,7 @@ class MarketSession extends ChangeNotifier {
             b.packIds.every(ids.contains) &&
             seen.add(
               jsonEncode([
-                b.displayName,
+                b._originalTitle,
                 b.creator,
                 b.packIds.toList()..sort(),
               ]),
@@ -845,6 +893,13 @@ class MarketSession extends ChangeNotifier {
     });
     _originals = originals;
     offers = parsed;
+    _titlesById.clear();
+    for (final offer in parsed) {
+      if (!offer.completeIds || (!offer.mod && !offer.template)) continue;
+      for (final id in offer.packIds) {
+        _titlesById.update(id, (_) => null, ifAbsent: () => offer);
+      }
+    }
     updated = data['cachedAt'] is int
         ? DateTime.fromMillisecondsSinceEpoch(data['cachedAt'])
         : DateTime.now();
@@ -876,11 +931,11 @@ class MarketSession extends ChangeNotifier {
         }
         phase = 'error';
         failureStage = 'reauth';
-        error = tr('请重新授权微软账户以继续同步。');
+        _error = '请重新授权微软账户以继续同步。';
       } else if (data['phase'] == 'error') {
         phase = 'error';
         failureStage = 'vault';
-        error = data['message'] as String;
+        _error = data['message'] as String;
       }
     } on MissingPluginException {
       // 纯 Dart 预览不启用 Windows 账户服务。
@@ -888,7 +943,7 @@ class MarketSession extends ChangeNotifier {
       if (seq != _sequence) return;
       phase = 'error';
       failureStage = 'vault';
-      error = tr('无法载入已保存的账户，请检查本机数据目录。');
+      _error = '无法载入已保存的账户，请检查本机数据目录。';
     }
     if (seq == _sequence) notifyListeners();
   }
@@ -936,7 +991,7 @@ class MarketSession extends ChangeNotifier {
     final renew = !connected;
     _auto?.cancel();
     phase = renew ? 'renewing' : 'inventory';
-    failureStage = error = '';
+    failureStage = _error = '';
     xboxError = null;
     notifyListeners();
     await _request(renew ? 'renew' : 'sync', ++_sequence);
@@ -975,11 +1030,11 @@ class MarketSession extends ChangeNotifier {
         final compare = !_syncRequested;
         _syncRequested = _compareRequested = false;
         if (data['name'] is String) name = plain(data['name']);
-        if (data['notice'] is String) notice = data['notice'];
+        if (data['notice'] is String) _notice = data['notice'];
         saved = data['saved'] == true;
         renewable = data['renewable'] == true;
         connected = true;
-        failureStage = error = '';
+        failureStage = _error = '';
         _failures = 0;
         // 缓存清单没有下载链接，直至用户主动同步才允许直装。
         if (phase != 'done') phase = 'cached';
@@ -1027,7 +1082,7 @@ class MarketSession extends ChangeNotifier {
       if (data['name'] is String) name = plain(data['name']);
       if (data['renewable'] is bool) renewable = data['renewable'];
       if (data['saved'] is bool) saved = data['saved'];
-      if (data['notice'] is String) notice = data['notice'];
+      if (data['notice'] is String) _notice = data['notice'];
       if (next == 'done') {
         final key = data['cacheScope'];
         _playerKey = key is String && RegExp(r'^[0-9a-f]{64}$').hasMatch(key)
@@ -1037,16 +1092,16 @@ class MarketSession extends ChangeNotifier {
         _checkAfter = _clock().add(_interval);
         connected = true;
         _failures = 0;
-        error = failureStage = '';
+        _error = failureStage = '';
         if (renewable) {
           final seconds = data['renewIn'] as int? ?? 3300;
           _schedule(seconds.clamp(15, 3600));
         }
       } else if (next == 'error') {
-        error = data['message'] as String;
+        _error = data['message'] as String;
         if (data['limited'] == true) {
           _limitedUntil = _clock().add(_interval);
-          error = tr('商城请求受限，已暂停同步 5 分钟（HTTP 429）。');
+          _error = '商城请求受限，已暂停同步 5 分钟（HTTP 429）。';
         }
         failureStage = data['stage'] as String? ?? '';
         nextRenewal = (data['renewIn'] as int? ?? 3300).clamp(15, 3600);
@@ -1068,7 +1123,7 @@ class MarketSession extends ChangeNotifier {
       if (seq != _sequence) return;
       phase = 'error';
       code = verificationPage = '';
-      error = tr('未能读取账户服务的返回结果，请重试。');
+      _error = '未能读取账户服务的返回结果，请重试。';
     }
     if (seq != _sequence) return;
     if (phase == 'error') {
@@ -1109,9 +1164,10 @@ class MarketSession extends ChangeNotifier {
     _sessionKey = _newScope();
     phase = 'idle';
     connected = saved = renewable = false;
-    code = verificationPage = name = error = failureStage = notice = '';
+    code = verificationPage = name = _error = failureStage = _notice = '';
     xboxError = null;
     offers = const [];
+    _titlesById.clear();
     resolvedBundles = const [];
     updated = null;
   }
@@ -1123,10 +1179,10 @@ class MarketSession extends ChangeNotifier {
     try {
       final data = await call(forget ? 'logout' : 'cancel', '', '');
       if (seq != _sequence || data['phase'] != 'error') return;
-      error = data['message'] as String;
+      _error = data['message'] as String;
     } catch (_) {
       if (seq != _sequence) return;
-      error = tr('未确认本机登录记录已清除，请重试。');
+      _error = '未确认本机登录记录已清除，请重试。';
     }
     failureStage = 'vault';
     phase = 'error';

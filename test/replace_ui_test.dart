@@ -193,7 +193,7 @@ void main() {
     );
     await tap('外部');
     expect(find.text('Farming Add-On'), findsOneWidget);
-    expect(find.text('外部 · 世界内'), findsOneWidget);
+    expect(find.text('外部  世界内'), findsOneWidget);
     final farmRow = find
         .ancestor(of: find.text('Farming Add-On'), matching: find.byType(Tap))
         .first;
@@ -203,10 +203,10 @@ void main() {
     await tester.pumpAndSettle();
     await tap('转为共享模组');
     await waitFor('确认共享');
-    expect(find.textContaining('测试档   ·   未启用'), findsOneWidget);
+    expect(find.textContaining('测试档  未启用'), findsOneWidget);
     await tap('取消');
     await idle();
-    expect(find.text('外部 · 世界内'), findsOneWidget);
+    expect(find.text('外部  世界内'), findsOneWidget);
     expect(
       File(p.join(path, 'behavior_packs', 'farm', 'manifest.json'))
           .existsSync(),
@@ -259,7 +259,7 @@ void main() {
     expect(find.text('商城内容'), findsNothing);
     expect(find.text('我的库'), findsNothing);
     expect(find.text('我的库 3'), findsOneWidget);
-    expect(find.textContaining('Xbox 玩家  ·  模拟账户'), findsOneWidget);
+    expect(find.textContaining('Xbox 玩家  模拟账户'), findsOneWidget);
     checkPair('刷新', '浏览商城', sameFill: false);
     checkPair('浏览商城', '退出登录');
     expect(find.text('本机详情'), findsNWidgets(2));
@@ -344,7 +344,7 @@ void main() {
     await tap('已安装 3');
     await showLibrary(entries, 3);
     expect(find.text('更新'), findsOneWidget);
-    expect(find.text('更多生物群系 · Biomes O’ Plenty'), findsNothing);
+    expect(find.text('更多生物群系  Biomes O’ Plenty'), findsNothing);
 
     // 刚同步过的清单立即可用。手动刷新跳过间隔，核对新购商品和已有版本。
     await tap('返回模组库');
@@ -352,17 +352,17 @@ void main() {
     await idle();
     expect(find.text('刷新模组列表'), findsNothing);
     expect(syncs, 3);
-    expect(find.text('更多生物群系 · Biomes O’ Plenty'), findsNothing);
+    expect(find.text('更多生物群系  Biomes O’ Plenty'), findsNothing);
     await checkUpdates();
     expect(syncs, 4);
-    expect(find.text('更多生物群系 · Biomes O’ Plenty'), findsOneWidget);
+    expect(find.text('更多生物群系  Biomes O’ Plenty'), findsOneWidget);
     expect(find.text('可更新 1'), findsOneWidget);
     expect(find.text('更新'), findsOneWidget);
     final search = find.byType(TextField);
     for (final name in ['更多生物群系', '丰盛的生物群落', "Biomes O' Plenty"]) {
       await tester.enterText(search, name);
       await tester.pump();
-      expect(find.text('更多生物群系 · Biomes O’ Plenty'), findsOneWidget);
+      expect(find.text('更多生物群系  Biomes O’ Plenty'), findsOneWidget);
     }
     expect(find.text('我的库 4'), findsOneWidget);
     await showLibrary(entries, 4);
@@ -399,7 +399,7 @@ void main() {
     expect(syncs, 5);
     await showLibrary(entries, 5);
     expect(find.textContaining('离线测试'), findsOneWidget);
-    expect(find.text('更多生物群系 · Biomes O’ Plenty'), findsOneWidget);
+    expect(find.text('更多生物群系  Biomes O’ Plenty'), findsOneWidget);
     offline = false;
     await checkUpdates();
     expect(syncs, 6);
@@ -422,7 +422,7 @@ void main() {
     );
     await tap('外部 2');
     expect(find.text('Farming Add-On'), findsOneWidget);
-    expect(find.text('外部 · 世界内'), findsOneWidget);
+    expect(find.text('外部  世界内'), findsOneWidget);
     expect(find.text('Sample Furniture'), findsOneWidget);
     expect(find.text('商城木桌'), findsNothing);
     // 从已安装列表的详情页确认共享，列表就地更新，不需要刷新云端。
@@ -431,7 +431,7 @@ void main() {
     await waitFor('确认共享');
     await tap('确认共享');
     await idle();
-    expect(find.text('外部 · 世界内'), findsNothing);
+    expect(find.text('外部  世界内'), findsNothing);
     expect(find.text('Farming Add-On'), findsOneWidget);
     expect(
       layout

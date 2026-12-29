@@ -377,13 +377,14 @@ int main() {
             return {500, {}};
 
         return {200,
-                R"({"data":{"Items":[{"Id":"b","ContentType":"skinpack","Title":{"NEUTRAL":"Pack"},"DisplayProperties":{"creatorName":"Studio"},"Images":[null,{"Type":"Screenshot","Url":"https://example.invalid/s"},{"Type":"Thumbnail","Url":"https://example.invalid/t"},{"Type":"Icon","Url":"http://example.invalid/unsafe"}]}]}})"};
+                R"({"data":{"Items":[{"Id":"b","ContentType":"skinpack","Title":{"zh-CN":" ","en-US":null,"ja-JP":42,"NEUTRAL":"Pack","fr-FR":"Lot"},"DisplayProperties":{"creatorName":"Studio"},"Images":[null,{"Type":"Screenshot","Url":"https://example.invalid/s"},{"Type":"Thumbnail","Url":"https://example.invalid/t"},{"Type":"Icon","Url":"http://example.invalid/unsafe"}]}]}})"};
     };
     auto inventory = detail::inventory(market, session, {});
     check(inventory && inventory->minecoins == 320 && inventory->purchases.size() == 2);
     check(inventory->purchases[0].packIds == std::vector<std::string>{"p", "q"}
           && inventory->purchases[0].name.empty());
     check(inventory->purchases[1].name == "Pack" && inventory->purchases[1].creator == "Studio");
+    check(inventory->purchases[1].titles.size()==1 && inventory->purchases[1].titles.at("NEUTRAL")=="Pack");
     check(inventory->purchases[1].imageUrl == "https://example.invalid/t" && inventory->purchases[1].type == "skinpack");
     listed = false;
     inventory = detail::inventory(market, session, {});
@@ -411,10 +412,11 @@ int main() {
             return {200,R"({"result":{"inventory":{"entitlements":)" + entries + "}}}"};
         ++catalogCalls;
         idsRequested=req.body;
-        return {200,R"({"data":{"Items":[{"Id":"farm","Title":{"NEUTRAL":"Farm 2"}},{"Id":"new","Title":{"NEUTRAL":"New"}}]}})"};
+        return {200,R"({"data":{"Items":[{"Id":"farm","Title":{"en-US":"Farm 2","ja-JP":"農場"}},{"Id":"new","Title":{"NEUTRAL":"New"}}]}})"};
     };
     auto compared=detail::inventory(delta,session,{},&*variants);
     check(compared && compared->reusedIds.size()==3 && catalogCalls==0);
+    check(compared->purchases[0].titles.at("NEUTRAL")=="Garden");
     entries=R"([{"offerIds":["garden"],"packId":"second"}])";
     compared=detail::inventory(delta,session,{},&*variants);
     check(compared && compared->purchases.size()==1 && compared->purchases[0].name=="Garden" && catalogCalls==0);
@@ -423,6 +425,15 @@ int main() {
     check(compared && compared->reusedIds==std::vector<std::string>{"garden"} && catalogCalls==1);
     check(idsRequested==R"({"Ids":["farm","new"]})" && compared->purchases[1].name=="Farm 2" && compared->purchases[2].name=="New");
     check(detail::inventory(delta,session,{}).has_value() && idsRequested==R"({"Ids":["garden","farm","new"]})");
+
+    // 只有旧版单语言条目需补查，已拿到的翻译可直接复用。
+    auto legacy=*compared;
+    legacy.purchases[1].titles.clear();
+    compared=detail::inventory(delta,session,{},&legacy);
+    check(compared && idsRequested==R"({"Ids":["farm"]})" && compared->reusedIds.size()==2);
+    check(compared->purchases[1].titles.at("ja-JP")=="農場" && compared->purchases[1].name=="Farm 2");
+    const auto reused=detail::inventory(delta,session,{},&*compared);
+    check(reused && reused->reusedIds.size()==3 && reused->purchases[1].titles.at("en-US")=="Farm 2");
 
     // 跨过 SDK 的 50 项目录批次边界，检查中文名、类型及缺少详情的商品。
     unsigned batches = 0;
@@ -441,7 +452,7 @@ int main() {
         J metadata=J::array();
         for(const auto& id:ids) {
             if(id=="5") continue;
-            metadata.push_back({{"Id",id},{"Title",{{"zh-CN","农场"},{"en-US","Farm"}}},{"Tags",{"addon"}},
+            metadata.push_back({{"Id",id},{"Title",{{"zh-CN","农场"},{"en-US","Farm"},{"ja-JP","農場"},{"NEUTRAL","Base"}}},{"Tags",{"addon"}},
                  {"DisplayProperties",J{{"packIdentity",J::array({
                     J{{"type","resourcepack"},{"version","1.0.22"},{"uuid","11111111-1111-1111-1111-111111111111"}},
                     J{{"type","resourcepack"},{"version","invalid"},{"uuid","22222222-2222-2222-2222-222222222222"}}
@@ -469,6 +480,8 @@ int main() {
     check(batchResult->purchases[5].name.empty() && batchResult->purchases[5].id=="5");
     check(!batchResult->purchases[5].listed && batchResult->purchases[5].files.empty());
     const auto& last = batchResult->purchases[50];
+    check(last.titles.size()==4 && last.titles.at("zh-CN")=="农场" && last.titles.at("en-US")=="Farm");
+    check(last.titles.at("ja-JP")=="農場" && last.titles.at("NEUTRAL")=="Base");
     check(last.listed && last.files.size() == 1 && last.files[0].type == "addon");
     check(last.files[0].minVersion == "1.20.0" && last.files[0].maxVersion == "1.27.0");
     check(last.files[0].url == "https://example.invalid/pack.mcaddon");

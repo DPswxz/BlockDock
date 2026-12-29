@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:bedrock_manager/main.dart';
 import 'package:bedrock_manager/model.dart';
 import 'package:bedrock_manager/storage.dart';
+import 'package:bedrock_manager/widgets.dart' show DockSwitch;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -59,7 +60,7 @@ void main() {
     for (final size in [const Size(880, 540), const Size(1360, 870)]) {
       tester.view.physicalSize = size;
       await tester.pumpAndSettle();
-      expect(find.textContaining('· 已连接'), findsNothing);
+      expect(find.textContaining('  已连接'), findsNothing);
       expect(find.byTooltip('重新扫描游戏文件'), findsNothing);
       expect(find.text('游戏目录').hitTestable(), findsOneWidget);
       expect(find.byTooltip('界面语言').hitTestable(), findsOneWidget);
@@ -330,6 +331,24 @@ void main() {
     expect(Preferences.load(prefs.home).hidden, isEmpty);
     await tap('撤销');
     await tap('农场配置');
+    Finder inPreview(Finder f) =>
+        find.descendant(of: find.byType(Dialog), matching: f);
+    expect(inPreview(find.text('预设详情 农场配置')), findsOneWidget);
+    expect(inPreview(find.text('B 模型')), findsOneWidget);
+    expect(inPreview(find.text('v1.0.3  配置 模型二')), findsOneWidget);
+    expect(inPreview(find.textContaining(RegExp('外部|市场|子包|·'))), findsNothing);
+    await press(inPreview(find.text('行为包')));
+    expect(inPreview(find.text('v1.0.3')), findsNWidgets(2));
+    expect(
+      tester.getTopLeft(inPreview(find.text('A 农场'))).dy,
+      lessThan(tester.getTopLeft(inPreview(find.text('C 整理'))).dy),
+    );
+    await tap('取消');
+    expect(find.text('0 资源包'), findsOneWidget);
+    expect(find.text('0 行为包'), findsOneWidget);
+    expect(find.text('撤销'), findsNothing);
+    await tap('农场配置');
+    await tap('载入预设');
     expect(find.text('已启用'), findsNWidgets(3));
     await tap('应用到世界');
     await tap('取消');
@@ -343,6 +362,124 @@ void main() {
     await tap('备份与回收站');
     await tap('完整存档');
     expect(find.text('备份当前世界'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('新建世界使用原生作弊设置，保持已安装的市场预设和包顺序', (tester) async {
+    final dir = Directory.systemTemp.createTempSync('blockdock-create-');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final users = p.join(dir.path, 'Minecraft Bedrock', 'Users');
+    final account = p.join(users, '123', 'games', 'com.mojang');
+    Directory(p.join(account, 'minecraftWorlds')).createSync(recursive: true);
+    final layout = Layout.custom(account);
+    final preset = StackSet();
+    for (final kind in Kind.values) {
+      final resource = kind == Kind.resource;
+      final id = resource ? rp : bp;
+      final folder = p.join(layout.store!, kind.folder, id);
+      final data = manifest(id, resource, dep: resource ? bp : rp);
+      data['header']['pack_scope'] = 'world';
+      saveJson(p.join(folder, 'manifest.json'), data);
+      saveJson(p.join(folder, 'contents.json'), {});
+      final ref = Pack.read(folder, kind, Source.market).ref;
+      preset[kind].add(resource ? ref.withSub('model2') : ref);
+    }
+    final shared = p.join(layout.shared, 'resource_packs', 'extra');
+    saveJson(p.join(shared, 'manifest.json'), manifest(third, true));
+    preset[Kind.resource].add(
+      Pack.read(shared, Kind.resource, Source.local).ref,
+    );
+    final prefs = Preferences(p.join(dir.path, 'settings'))
+      ..account = account
+      ..presets['商城搭配'] = preset
+      ..save();
+
+    tester.platformDispatcher.localeTestValue = const Locale('zh', 'CN');
+    addTearDown(tester.platformDispatcher.clearLocaleTestValue);
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1360, 900);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    Future<void> waitFor(Finder target) async {
+      for (var i = 0; i < 120 && target.evaluate().isEmpty; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 60)),
+        );
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(find.text('部分预设内容无法带入新世界'), findsNothing);
+        expect(find.text('操作未完成'), findsNothing);
+      }
+      expect(target, findsWidgets);
+    }
+
+    Future<void> press(Finder target) async {
+      await tester.tap(target);
+      await tester.pumpAndSettle();
+    }
+
+    await tester.pumpWidget(BlockDock(dataHome: prefs.home));
+    await waitFor(find.text('还没有本地存档'));
+    await press(find.text('新建世界'));
+    Finder dialog(Finder item) =>
+        find.descendant(of: find.byType(Dialog), matching: item);
+    expect(find.text('显示坐标'), findsNothing);
+    expect(dialog(find.text('无敌模式')), findsOneWidget);
+    expect(dialog(find.text('使用作弊设置自定义游戏')), findsOneWidget);
+    final toggle = dialog(find.byType(DockSwitch));
+    final warning = dialog(find.text('开启后会禁用本世界的成就。'));
+    expect(tester.widget<DockSwitch>(toggle).value, isFalse);
+    expect(warning, findsNothing);
+    expect(
+      tester.getCenter(dialog(find.text('游戏模式'))).dy,
+      tester.getCenter(dialog(find.text('难度'))).dy,
+    );
+    expect(dialog(find.text('留空随机')), findsOneWidget);
+    expect(dialog(find.textContaining('支持负数')), findsNothing);
+    expect(dialog(find.textContaining('26.10')), findsNothing);
+    await press(dialog(find.text('创造')));
+    expect(tester.widget<DockSwitch>(toggle).value, isTrue);
+    expect(warning, findsOneWidget);
+    await press(dialog(find.text('生存')));
+    expect(tester.widget<DockSwitch>(toggle).value, isFalse);
+    expect(warning, findsNothing);
+    await press(toggle);
+    expect(tester.widget<DockSwitch>(toggle).value, isTrue);
+    await press(toggle);
+    expect(tester.widget<DockSwitch>(toggle).value, isFalse);
+    await tester.enterText(dialog(find.byType(TextField)).first, '保护测试');
+    await press(dialog(find.byType(DropdownButtonFormField<String>)));
+    await press(find.text('商城搭配').hitTestable().last);
+    await press(dialog(find.text('无敌模式')));
+    expect(tester.widget<DockSwitch>(toggle).value, isTrue);
+    expect(warning, findsOneWidget);
+    expect(dialog(find.textContaining('26.10')), findsNothing);
+    await tester.tap(dialog(find.text('创建世界')));
+    await waitFor(find.textContaining('已创建「保护测试」'));
+
+    final world = layout.listWorlds().single;
+    expect(world.name, '保护测试');
+    expect(world.config.same(preset), isTrue);
+    expect(
+      Directory(p.join(world.path, Kind.behavior.folder)).existsSync(),
+      isFalse,
+    );
+    final level = latin1.decode(
+      File(p.join(world.path, 'level.dat')).readAsBytesSync(),
+    );
+    expect(level, contains('GameType\x00\x00\x00\x00'));
+    expect(level, contains('commandsEnabled\x01'));
+    expect(level, contains('cheatsEnabled\x01'));
+    final library = layout.scan(world);
+    expect(
+      library.lookup(Kind.resource, world.config[Kind.resource].first).source,
+      Source.market,
+    );
+    expect(
+      library.lookup(Kind.behavior, world.config[Kind.behavior].single).source,
+      Source.market,
+    );
+    expect(Preferences.load(prefs.home).presets['商城搭配']!.same(preset), isTrue);
     await tester.pumpWidget(const SizedBox());
   });
 
@@ -403,7 +540,7 @@ void main() {
     void checkOrder(String expected) {
       expect(inside(find.textContaining('双包')), findsNothing);
       expect(
-        inside(find.textContaining(RegExp(r'^外部 · .+'))),
+        inside(find.textContaining(RegExp(r'^外部  .+'))),
         findsNWidgets(expected.length),
       );
       final names = inside(

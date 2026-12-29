@@ -68,7 +68,7 @@ mixin _InstallTargets {
     return [
       pack.key,
       pack.kind.name,
-      pack.name,
+      pack.nameText.toJson(),
       pack.source.name,
       pack.path,
       pack.protected,

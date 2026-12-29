@@ -3,6 +3,7 @@
 #include <bedrock-account/login.hpp>
 
 #include <cstdint>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -87,6 +88,8 @@ namespace bedrock::account {
         std::vector<CatalogFile> files;
         std::vector<PackIdentity> identities;
         std::size_t contentCount = 0;
+        // Marketplace Title entries keyed by locale. Keep name for single-language clients.
+        std::map<std::string, std::string> titles{};
     };
 
     struct Inventory {

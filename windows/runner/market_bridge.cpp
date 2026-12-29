@@ -102,7 +102,7 @@ Json InventoryView(const sdk::Inventory& items, const std::string& name) {
     for(const auto& pack:item.identities) {
       identities.push_back({{"uuid",pack.uuid},{"version",pack.version},{"type",pack.type}});
     }
-    offers.push_back({{"id",item.id},{"packIds",item.packIds},{"name",item.name},
+    offers.push_back({{"id",item.id},{"packIds",item.packIds},{"name",item.name},{"titles",item.titles},
                       {"packIdentity",std::move(identities)},{"contentCount",item.contentCount},
                       {"creator",item.creator},{"type",item.type},{"listed",item.listed},
                       {"thumbnail",item.imageUrl},{"files",std::move(files)}});

@@ -6,8 +6,10 @@
 #include <shobjidl.h>
 #include <shellapi.h>
 #include <wrl/client.h>
+#include <memory>
 #include <optional>
 #include "utils.h"
+#include "window_title.h"
 #include "flutter/generated_plugin_registrant.h"
 
 using Microsoft::WRL::ComPtr;
@@ -17,9 +19,13 @@ using Channel = flutter::MethodChannel<Value>;
 static constexpr char kChannel[] = "blockdock/windows";
 
 const wchar_t* BlockDockTitle(const std::string& code) {
-  if (code == "en") return L"BlockDock 1.6.29  ·  Minecraft Bedrock Mod Manager";
-  if (code == "ja") return L"BlockDock 1.6.29  ·  Minecraft 統合版 Mod 管理";
-  return L"\u65b9\u5757\u4ed3 1.6.29  \u00b7  Minecraft \u57fa\u5ca9\u7248\u6a21\u7ec4\u7ba1\u7406\u5668";
+  static const auto version = std::to_wstring(FLUTTER_VERSION_MAJOR) + L"." +
+                              std::to_wstring(FLUTTER_VERSION_MINOR) + L"." +
+                              std::to_wstring(FLUTTER_VERSION_PATCH);
+  static const auto en = blockdock::WindowTitle("en", version);
+  static const auto ja = blockdock::WindowTitle("ja", version);
+  static const auto zh = blockdock::WindowTitle("zh", version);
+  return (code == "en" ? en : code == "ja" ? ja : zh).c_str();
 }
 
 static List PickPaths(HWND owner, bool folder) {
@@ -63,10 +69,13 @@ bool FlutterWindow::OnCreate() {
   DragAcceptFiles(GetHandle(), TRUE);
   Channel channel(flutter_controller_->engine()->messenger(), kChannel,
                   &flutter::StandardMethodCodec::GetInstance());
-  channel.SetMethodCallHandler([this](const auto& call, auto result) {
+  channel.SetMethodCallHandler([this, language = std::make_shared<std::string>("zh")](const auto& call, auto result) {
     if (call.method_name() == "language") {
       const auto* code = call.arguments() ? std::get_if<std::string>(call.arguments()) : nullptr;
-      if (code) SetWindowTextW(GetHandle(), BlockDockTitle(*code));
+      if (code) {
+        *language = *code;
+        SetWindowTextW(GetHandle(), BlockDockTitle(*code));
+      }
       result->Success();
     } else if (call.method_name() == "files" || call.method_name() == "folder") {
       result->Success(Value(PickPaths(GetHandle(), call.method_name() == "folder")));
@@ -85,7 +94,7 @@ bool FlutterWindow::OnCreate() {
     } else if (call.method_name() == "offerWeb" || call.method_name() == "offerGame") {
       const auto id = call.arguments() ? std::get_if<std::string>(call.arguments()) : nullptr;
       const bool game = call.method_name() == "offerGame";
-      if (!id || !account_browser::OpenOffer(GetHandle(), *id, game)) {
+      if (!id || !account_browser::OpenOffer(GetHandle(), *id, game, *language)) {
         result->Error("offer", game ? "无法启动基岩版，请检查 Minecraft 安装和协议关联。"
                                     : "无法打开官网，请检查系统默认浏览器。");
       } else {

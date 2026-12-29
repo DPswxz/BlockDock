@@ -158,7 +158,7 @@ extension _OfferDownload on _HomeState {
     }
     if (status > 0) {
       return reason(
-        tr("方块仓直装暂不可用 · HTTP {0}", [status]),
+        tr("方块仓直装暂不可用  HTTP {0}", [status]),
         MissingAttachment(status).message,
       );
     }
@@ -305,7 +305,7 @@ extension _OfferDownload on _HomeState {
             gap(6),
             if (cache.cachedCount > 0) ...[
               txt(
-                tr("可复用缓存 {0}  ·  {1} 个文件", [
+                tr("可复用缓存 {0}  {1} 个文件", [
                   sizeText(cache.cachedBytes),
                   cache.cachedCount,
                 ]),
@@ -325,7 +325,7 @@ extension _OfferDownload on _HomeState {
                       ? sizeText(snapshot.data)
                       : tr('查询中…');
                   return txt(
-                    tr("预计下载 {0}  ·  {1} 个文件", [
+                    tr("预计下载 {0}  {1} 个文件", [
                       size,
                       cache.remaining.files.length,
                     ]),
@@ -349,7 +349,7 @@ extension _OfferDownload on _HomeState {
             gap(14),
             if (item.template)
               note(
-                tr("世界模板 v{0} · 仅写入商城模板目录，不会修改已有存档。游戏仍会核验使用权。", [
+                tr("世界模板 v{0}  仅写入商城模板目录，不会修改已有存档。游戏仍会核验使用权。", [
                   plan.comparisons.single.remote,
                 ]),
               )
@@ -370,7 +370,7 @@ extension _OfferDownload on _HomeState {
               if (plan.affected.isNotEmpty) ...[
                 gap(6),
                 note(
-                  tr("使用中的世界  ·  {0}", [plan.affected.join("、")]),
+                  tr("使用中的世界  {0}", [plan.affected.join("、")]),
                   color: ink,
                 ),
               ],
@@ -452,7 +452,7 @@ extension _OfferDownload on _HomeState {
                 child: hint(
                   pair.id,
                   txt(
-                    pair.kind?.label ?? tr("模组包 · {0}", [pair.id]),
+                    pair.kind?.label ?? tr("模组包  {0}", [pair.id]),
                     13,
                     ink,
                     bold,
@@ -558,7 +558,7 @@ extension _OfferDownload on _HomeState {
             last = now;
             final size = total > 0 ? ' / ${sizeText(total)}' : '';
             if (mounted && _transfer == job) {
-              _downloadProgress.value = tr("下载 {0} / {1}  ·  {2}{3}", [
+              _downloadProgress.value = tr("下载 {0} / {1}  {2}{3}", [
                 index,
                 count,
                 sizeText(received),

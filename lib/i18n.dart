@@ -1,6 +1,62 @@
 // 中文模板也是查找键。只替换模板的编号参数，用户的名称、路径和数据保持原样。
 const languageNames = {'zh': '简体中文', 'ja': '日本語', 'en': 'English'};
 String appLanguage = 'zh';
+
+// 基岩版语言文件使用 en_US 等名称，商城使用 en-US 等语言标记。
+const _nameLocales = {
+  'zh': ['zh_CN', 'zh-CN', 'zh-Hans', 'zh_Hans', 'zh'],
+  'en': ['en_US', 'en-US', 'en', 'en_GB', 'en-GB'],
+  'ja': ['ja_JP', 'ja-JP', 'ja'],
+};
+
+String? nameTranslation(Map<String, String> titles, String language) {
+  if (titles.isEmpty) return null;
+  final keys = _nameLocales[language] ?? [language];
+  for (final key in keys) {
+    final text = titles[key]?.trim();
+    if (text != null && text.isNotEmpty) return text;
+  }
+  for (final entry in titles.entries) {
+    if (keys.any((key) => key.toLowerCase() == entry.key.toLowerCase()) &&
+        entry.value.trim().isNotEmpty) {
+      return entry.value.trim();
+    }
+  }
+  return null;
+}
+
+// 部分包把英文名复制到每份语言文件。遇到缺失或重复的译名时使用商城的对应译名。
+Map<String, String> withStoreTitles(
+  Map<String, String> local,
+  Map<String, String>? store,
+) {
+  if (store == null || store.isEmpty) return local;
+  final result = {...local};
+  final english = nameTranslation(local, 'en');
+  for (final code in languageNames.keys) {
+    final current = nameTranslation(local, code);
+    if (current != null && (code == 'en' || current != english)) continue;
+    final translated = nameTranslation(store, code);
+    if (translated != null) result[_nameLocales[code]!.first] = translated;
+  }
+  return result;
+}
+
+String localizedName(
+  Map<String, String> titles,
+  String original, {
+  String? language,
+}) {
+  if (titles.isEmpty) return original;
+  final code = language ?? appLanguage;
+  return nameTranslation(titles, code) ??
+      (code == 'en' ? null : nameTranslation(titles, 'en')) ??
+      nameTranslation(titles, 'NEUTRAL') ??
+      (original.trim().isEmpty ? null : original) ??
+      titles.values.where((text) => text.trim().isNotEmpty).firstOrNull ??
+      original;
+}
+
 final _slot = RegExp(r'\{(\d+)\}');
 String tr(String key, [List<Object?> args = const []]) {
   final pair = translations[key];
@@ -18,8 +74,9 @@ String tr(String key, [List<Object?> args = const []]) {
 
 // 保留原生服务返回的 HTTP 状态码。
 String nativeText(String message) {
+  if (translations.containsKey(message)) return tr(message);
   final i = message.lastIndexOf('（HTTP ');
-  if (i < 0 || appLanguage == 'zh') return tr(message);
+  if (i < 0 || appLanguage == 'zh') return message;
   return '${tr(message.substring(0, i))} ${message.substring(i)}';
 }
 
@@ -98,7 +155,7 @@ const translations = <String, (String, String)>{
     "ダウンロードキャッシュへのアクセス権を確認してください。",
   ),
   "下载缓存": ("Download cache", "ダウンロードキャッシュ"),
-  "{0}  ·  {1} 个文件": ("{0}  ·  Files {1}", "{0}  ·  {1} ファイル"),
+  "{0}  {1} 个文件": ("{0}  Files {1}", "{0}  {1} ファイル"),
   "完整附件可在重试和重装时复用。缓存上限 4 GB，优先清理最久未使用的文件。": (
     "Reuse complete files for retries and reinstalls. At 4 GB, the least recently used files are cleared first.",
     "再試行や再インストール時にダウンロード済みのファイルを再利用します。上限の 4 GB に達すると、長く使っていないものから削除します。",
@@ -124,7 +181,7 @@ const translations = <String, (String, String)>{
   "缓存": ("Cached", "キャッシュ"),
   "最近同步": ("Last sync", "最終同期"),
   "尚未同步": ("Not synced", "未同期"),
-  "  ·  自动登录已开启": ("  ·  Auto sign-in on", "  ·  自動ログイン有効"),
+  "  自动登录已开启": ("  Auto sign-in on", "  自動ログイン有効"),
   "正在连接微软账户，请在「我的库」查看进度。": (
     "Connecting to Microsoft. Check My Library for progress.",
     "Microsoft に接続中です。「マイライブラリ」で進行状況を確認できます。",
@@ -160,11 +217,11 @@ const translations = <String, (String, String)>{
   "统计中": ("Calculating", "計算中"),
   "商城内容": ("Collection", "コンテンツ"),
   "{0} 项": ("{0} items", "{0} 件"),
-  "缓存 · {0} 项": ("Cached · {0} items", "キャッシュ · {0} 件"),
+  "缓存  {0} 项": ("Cached  {0} items", "キャッシュ  {0} 件"),
   "连接中": ("Connecting", "接続中"),
   "尚未关联本机游戏目录": ("No game folder linked", "ゲームフォルダー未連携"),
   "未选择游戏目录": ("No folder selected", "未選択"),
-  "{0}  ·  {1} 个世界": ("{0}  ·  Worlds {1}", "{0}  ·  {1} ワールド"),
+  "{0}  {1} 个世界": ("{0}  Worlds {1}", "{0}  {1} ワールド"),
   "读取提示": ("Scan warnings", "読み取りの警告"),
   "刷新": ("Refresh", "再読み込み"),
   "切换目录": ("Switch folder", "切り替え"),
@@ -172,7 +229,7 @@ const translations = <String, (String, String)>{
     "Refresh local files, sync library and check for updates",
     "ローカルファイルとライブラリを更新し、アップデートを確認",
   ),
-  "更多生物群系 · Biomes O’ Plenty": ("Biomes O’ Plenty", "Biomes O’ Plenty"),
+  "更多生物群系  Biomes O’ Plenty": ("Biomes O’ Plenty", "Biomes O’ Plenty"),
   "已安装 {0}": ("Installed {0}", "導入済み {0}"),
   "搜索名称、作者或 ID": ("Search by name, creator or ID", "名前、作者、ID で検索"),
   "搜索名称或 UUID": ("Search names or UUIDs", "名前や UUID で検索"),
@@ -193,7 +250,7 @@ const translations = <String, (String, String)>{
   ),
   "返回模组库": ("Back to mods", "アドオンへ"),
   "未选择世界": ("No world selected", "ワールド未選択"),
-  "当前世界  ·  {0}": ("World  ·  {0}", "ワールド  ·  {0}"),
+  "当前世界  {0}": ("World  {0}", "ワールド  {0}"),
   "待应用": ("Pending", "未適用"),
   "应用到世界": ("Apply to world", "ワールドに適用"),
   "一键恢复": ("Restore", "復元"),
@@ -237,7 +294,7 @@ const translations = <String, (String, String)>{
     "Save versions, subpacks and load order for {0} mods.",
     "{0} 件のバージョン、サブパック、読み込み順を保存します。",
   ),
-  "例如   生存 · 农场与家具": ("e.g. Survival · Farming", "例 サバイバル・農場"),
+  "例如   生存  农场与家具": ("e.g. Survival  Farming", "例 サバイバル  農場"),
   "已有同名预设，保存后将覆盖。": (
     "A preset with this name already exists and will be replaced.",
     "同じ名前のプリセットを上書きします。",
@@ -311,7 +368,7 @@ const translations = <String, (String, String)>{
     "{0}\n\n旧版をごみ箱に移動しました。読み込み順は維持されています。",
   ),
   "安装完成": ("Installed", "インストール完了"),
-  "已安装 {0} 个模组": ("Mods installed · {0}", "{0} 件インストール済み"),
+  "已安装 {0} 个模组": ("Mods installed  {0}", "{0} 件インストール済み"),
   "{0}\n\n要在「{1}」中一起启用吗？取消会保留安装文件。": (
     "{0}\n\nEnable these in “{1}”? Cancel to keep the files without enabling them.",
     "{0}\n\n「{1}」でまとめて有効にしますか？キャンセルしてもファイルは残ります。",
@@ -531,7 +588,7 @@ const translations = <String, (String, String)>{
   "重新登录": ("Sign in again", "再ログイン"),
   "检查登录设置": ("Check sign-in settings", "ログイン設定を確認"),
   "正在核对本机版本": ("Checking local versions", "ローカル版を確認中"),
-  "发现 {0} 项更新": ("Updates found · {0}", "{0} 件の更新があります"),
+  "发现 {0} 项更新": ("Updates found  {0}", "{0} 件の更新があります"),
   "未发现可用更新": ("No updates found", "更新はありません"),
   "当前显示缓存。{0}": ("Showing cache. {0}", "キャッシュを表示中。{0}"),
   "正在检查更新…": ("Checking updates…", "更新を確認中…"),
@@ -580,12 +637,12 @@ const translations = <String, (String, String)>{
     "付属スキンはゲーム内で別途管理されます。",
   ),
   "\n模组包 ID\n{0}": ("\nPack IDs\n{0}", "\nパック ID\n{0}"),
-  "{0}  ·  当前版本 v{1}": ("{0}  ·  Current v{1}", "{0}  ·  現在 v{1}"),
+  "{0}  当前版本 v{1}": ("{0}  Current v{1}", "{0}  現在 v{1}"),
   "\n版本对比{0}": ("\nVersions{0}", "\nバージョン比較{0}"),
   "（上次同步）": (" (last sync)", "（前回の同期）"),
-  "{0}  ·  本机 {1}  →  商城 {2}": (
-    "{0}  ·  Local {1}  →  Store {2}",
-    "{0}  ·  ローカル {1}  →  ストア {2}",
+  "{0}  本机 {1}  →  商城 {2}": (
+    "{0}  Local {1}  →  Store {2}",
+    "{0}  ローカル {1}  →  ストア {2}",
   ),
   "未匹配": ("Not found", "未検出"),
   "未提供": ("Unavailable", "情報なし"),
@@ -593,8 +650,8 @@ const translations = <String, (String, String)>{
     "BlockDock can download and verify the full set. Minecraft checks access.",
     "BlockDock で一式を取得して検証できます。利用権はゲームが確認します。",
   ),
-  "按容量从大到小": ("Size · largest first", "容量の大きい順"),
-  "按容量从小到大": ("Size · smallest first", "容量の小さい順"),
+  "按容量从大到小": ("Size  largest first", "容量の大きい順"),
+  "按容量从小到大": ("Size  smallest first", "容量の小さい順"),
   "整套模组的本机占用": ("Total installed size", "インストール済みの合計サイズ"),
   "回收站中的整套大小": ("Total size in Trash", "ごみ箱内の合計サイズ"),
   "整套下载量（含已缓存文件）": (
@@ -730,9 +787,9 @@ const translations = <String, (String, String)>{
   "配置备份  {0}": ("Settings  {0}", "設定  {0}"),
   "回收站  {0}": ("Trash  {0}", "ごみ箱  {0}"),
   "完整存档": ("World files", "ワールド全体"),
-  "当前世界 · {0}\n写入前自动备份两个包列表。载入后需点「应用到世界」。": (
-    "World · {0}\nBoth lists are backed up before saving. Choose Apply to world after loading.",
-    "ワールド · {0}\n保存前に両方の一覧をバックアップします。読み込み後に適用してください。",
+  "当前世界  {0}\n写入前自动备份两个包列表。载入后需点「应用到世界」。": (
+    "World  {0}\nBoth lists are backed up before saving. Choose Apply to world after loading.",
+    "ワールド  {0}\n保存前に両方の一覧をバックアップします。読み込み後に適用してください。",
   ),
   "未选择": ("None", "未選択"),
   "还没有配置备份": ("No backups yet", "バックアップなし"),
@@ -740,7 +797,7 @@ const translations = <String, (String, String)>{
     "Your first change to a world’s pack lists creates a backup.",
     "初めてパック一覧を変更した時に作成されます。",
   ),
-  "{0} · 启用列表与顺序": ("{0} · Packs and load order", "{0} · パックと読み込み順"),
+  "{0}  启用列表与顺序": ("{0}  Packs and load order", "{0}  パックと読み込み順"),
   "回收站是空的": ("Trash is empty", "ごみ箱は空です"),
   "可在此恢复整套模组。": ("Restore complete mods here.", "ここでアドオン一式を復元できます。"),
   "回收站仍占用磁盘空间。右侧垃圾桶可永久清除整套文件。": (
@@ -799,6 +856,33 @@ const translations = <String, (String, String)>{
     "64 ビット整数を入力するか空欄にしてください",
   ),
   "新建世界": ("New world", "新規ワールド"),
+  "普通世界（不使用模板）": ("Standard world (no template)", "通常のワールド（テンプレートなし）"),
+  "用模板创建": ("Use template", "テンプレートで作成"),
+  "{0}  请在游戏内创建": ("{0}  Create in Minecraft", "{0}  ゲーム内で作成"),
+  "按模板生成地形并自动启用配套包。预设中的同版本包会保留原顺序。首次进入时由游戏验证使用权。": (
+    "Uses the template’s terrain and packs. Matching packs keep their preset order. Minecraft checks access when you first enter.",
+    "テンプレートの地形と付属パックを使用します。同じバージョンのパックはプリセットの順序を保持します。初回プレイ時にゲームが利用権を確認します。",
+  ),
+  "世界模板已移除或版本已更改，请刷新后重试。": (
+    "The template was removed or updated. Refresh and try again.",
+    "テンプレートが削除または更新されました。再読み込みしてください。",
+  ),
+  "此模板需要在基岩版中创建世界。": (
+    "Create a world from this template in Minecraft Bedrock.",
+    "このテンプレートは統合版のゲーム内で使用してください。",
+  ),
+  "模板的默认包列表不完整，请在游戏内检查模板。": (
+    "Required template packs are missing. Check the template in Minecraft.",
+    "テンプレートの必須パックが不足しています。ゲーム内で確認してください。",
+  ),
+  "预设与模板需要同一包的不同版本，请更换预设或更新模板。": (
+    "The preset and template require different versions of the same pack. Choose another preset or update the template.",
+    "プリセットとテンプレートで必要なパックのバージョンが異なります。プリセットを変更するかテンプレートを更新してください。",
+  ),
+  "无法安全读取此模板的世界设置，请在基岩版中创建。": (
+    "Unable to use these template settings. Create the world in Minecraft Bedrock.",
+    "このテンプレートの設定を使用できません。統合版のゲーム内で作成してください。",
+  ),
   "世界名称": ("World name", "ワールド名"),
   "给新世界起个名字": ("Name your world", "名前を入力"),
   "游戏模式": ("Game mode", "ゲームモード"),
@@ -813,22 +897,51 @@ const translations = <String, (String, String)>{
   "普通": ("Normal", "ノーマル"),
   "困难": ("Hard", "ハード"),
   "世界种子": ("World seed", "シード値"),
-  "留空随机，支持负数": ("Blank for random. Negatives allowed.", "空欄でランダム。負数も可"),
+  "留空随机": ("Leave blank for a random seed", "空欄でランダム"),
   "模组预设": ("Mod presets", "プリセット"),
   "不使用预设": ("No preset", "なし"),
-  "显示坐标": ("Show coordinates", "座標を表示"),
-  "离线创建为实验功能。将新建独立存档，首次进入由游戏生成地形。预设仅可使用已安装的共享包和开发包。{0}": (
-    "Offline creation is experimental. Minecraft generates terrain on first entry. Presets can use installed shared and development packs only. {0}",
-    "オフライン作成は試験機能です。地形は初回プレイ時に生成されます。導入済みの共有・開発パックのみ使用できます。{0}",
+  "无敌模式": ("Cheats", "チート"),
+  "使用作弊设置自定义游戏": (
+    "Customize your game with cheat settings",
+    "チート設定でゲームをカスタマイズ",
   ),
-  "创造模式将开启作弊。": ("Creative enables cheats.", "クリエイティブではチートが有効になります。"),
+  "开启后会禁用本世界的成就。": (
+    "Enabling cheats disables achievements in this world.",
+    "有効にするとこのワールドの実績が無効になります。",
+  ),
+  "离线创建为实验功能。首次进入时由游戏生成地形。预设支持已安装的共享包、开发包和独立市场包。": (
+    "Offline creation is experimental. Minecraft generates terrain on first entry. Presets support installed shared, development and standalone Marketplace packs.",
+    "オフライン作成は試験機能です。地形は初回プレイ時に生成されます。導入済みの共有・開発パックとマーケットプレイスの単体パックを使用できます。",
+  ),
+  "创造模式会禁用本世界的成就。": (
+    "Creative mode disables achievements in this world.",
+    "クリエイティブではこのワールドの実績が無効になります。",
+  ),
   "创建世界": ("Create world", "作成"),
   "部分预设内容无法带入新世界": ("Some preset packs are unavailable", "一部のパックを使えません"),
-  "商店内容、世界专属包和缺少依赖的包不能直接带入。原预设会保留。\n\n将跳过以下包\n{0}\n\n继续创建将启用 {1} 个可用包。": (
-    "Store and world-specific packs and missing dependencies will be skipped. Preset kept.\n\nSkipped\n{0}\n\nEnable {1} available packs on creation.",
-    "ストア商品、ワールド専用および依存不足のパックは除外します。プリセットは保持します。\n\n除外\n{0}\n\n作成時に {1} パックを有効にします。",
+  "模板专属": ("Template only", "テンプレート専用"),
+  "世界专属": ("World only", "ワールド専用"),
+  "未找到对应版本": ("Version not found", "該当バージョンなし"),
+  "仅限全局": ("Global only", "グローバル専用"),
+  "缺少依赖": ("Missing dependency", "依存パック不足"),
+  "将跳过以下包，原预设会保留。\n\n{0}\n\n继续创建将启用 {1} 个可用包。": (
+    "The following packs will be skipped. Your preset will stay unchanged.\n\n{0}\n\nContinue to enable {1} available packs.",
+    "以下のパックを除外します。元のプリセットは保持されます。\n\n{0}\n\n続行すると使用可能な {1} パックを有効にします。",
   ),
-  "创建空白世界": ("Create empty world", "空のワールドを作成"),
+  "继续": ("Continue", "続ける"),
+  "交给游戏导入": ("Import in Minecraft", "ゲームでインポート"),
+  "已请求游戏导入": ("Import requested", "インポートをリクエストしました"),
+  "请手动导入世界": ("Import the world manually", "手動でインポートしてください"),
+  "完成并刷新": ("Done and refresh", "完了して更新"),
+  "可以回到游戏主菜单，选择「交给游戏导入」，将新世界导入游戏当前使用的账号。\n\n选择「继续」可返回原配置。若要直接写入存档，请先保存并退出基岩版游戏或关闭服务端，再点击「创建世界」。":
+      (
+        "Return to the game’s main menu, then choose Import in Minecraft to import the world into the active game account.\n\nChoose Continue to return to your settings. To create the world directly, save and exit Bedrock or stop the server, then click Create world.",
+        "ゲームのメインメニューに戻って「ゲームでインポート」を選ぶと、プレイ中のアカウントに取り込めます。\n\n「続ける」で元の設定に戻ります。直接保存する場合はゲームを保存して終了するかサーバーを停止し、再度「作成」を押してください。",
+      ),
+  "请在游戏中确认导入结果。如果没有响应，请从游戏的「世界」页选择「导入世界」，打开下方文件。导入成功后再刷新列表。": (
+    "Check the result in Minecraft. If nothing happens, choose Import world on the Worlds tab and select the file below. Refresh the list once the import succeeds.",
+    "ゲーム内で結果を確認してください。反応しない場合は「ワールド」タブの「インポート」で下のファイルを選択し、完了後に一覧を更新してください。",
+  ),
   "用可用包创建": ("Use available packs", "使えるパックで作成"),
   "正在创建世界文件": ("Creating world files", "ワールド作成中"),
   "已创建「{0}」，首次进入时将生成地形": (
@@ -845,7 +958,7 @@ const translations = <String, (String, String)>{
     "ゲームの起動状態を確認できないため書き込みを停止しました。",
   ),
   "无法获取游戏状态。": ("Can’t check game status.", "ゲームの状態を取得できません。"),
-  "不支持此文件名：{0}": ("Unsupported filename · {0}", "未対応のファイル名 · {0}"),
+  "不支持此文件名：{0}": ("Unsupported filename  {0}", "未対応のファイル名  {0}"),
   "安装批次过大，请分批安装。单个文件上限 512 MB，解包总量上限 2 GB。": (
     "Split this batch. Limit 512 MB per file and 2 GB extracted.",
     "分割してください。1 ファイル 512 MB、展開後合計 2 GB までです。",
@@ -856,8 +969,8 @@ const translations = <String, (String, String)>{
     "Executable file in store pack. Install stopped.",
     "実行ファイルが含まれるため中止しました。",
   ),
-  "压缩包内的路径冲突：{0}": ("Conflicting archive path · {0}", "パスの競合 · {0}"),
-  "压缩内容不完整：{0}": ("Incomplete entry · {0}", "不完全なファイル · {0}"),
+  "压缩包内的路径冲突：{0}": ("Conflicting archive path  {0}", "パスの競合  {0}"),
+  "压缩内容不完整：{0}": ("Incomplete entry  {0}", "不完全なファイル  {0}"),
   "模组嵌套层级过多。": ("Too many nested folders.", "階層が深すぎます。"),
   "这是世界存档，请选择模组文件。": (
     "This is a world. Select a mod file.",
@@ -1028,11 +1141,11 @@ const translations = <String, (String, String)>{
   "商店": ("Store", "ストア"),
   "模板": ("Template", "テンプレート"),
   "未找到": ("Missing", "不足"),
-  "外部 · 开发": ("External · Dev", "外部 · 開発"),
-  "无效的包 UUID：{0}": ("Invalid pack UUID · {0}", "無効なパック UUID · {0}"),
-  "包版本格式有误：{0}": ("Invalid pack version · {0}", "無効なバージョン · {0}"),
+  "外部  开发": ("External  Dev", "外部  開発"),
+  "无效的包 UUID：{0}": ("Invalid pack UUID  {0}", "無効なパック UUID  {0}"),
+  "包版本格式有误：{0}": ("Invalid pack version  {0}", "無効なバージョン  {0}"),
   "{0}配置不是列表，已停止读取": ("{0} settings must be a list", "{0} 設定が一覧ではありません"),
-  "{0}有重复引用：{1}，已停止读取": ("Duplicate {0} reference · {1}", "{0} 参照の重複 · {1}"),
+  "{0}有重复引用：{1}，已停止读取": ("Duplicate {0} reference  {1}", "{0} 参照の重複  {1}"),
   "该附件是皮肤包，请在基岩版中管理皮肤。": (
     "Manage skin packs in Minecraft.",
     "スキンパックはゲーム内で管理してください。",
@@ -1046,7 +1159,7 @@ const translations = <String, (String, String)>{
     "単独パックがマニフェストにありません。",
   ),
   "模组类型与所在目录不一致": ("Pack type and folder differ", "パック種類とフォルダーが異なります"),
-  "未知包 · {0}": ("Unknown · {0}", "不明 · {0}"),
+  "未知包  {0}": ("Unknown  {0}", "不明  {0}"),
   "模组依赖了同一个包的不同版本。": ("Conflicting dependency versions.", "依存バージョンが競合しています。"),
   "{0} 只能在游戏的全局资源中启用。": (
     "Enable {0} in Global Resources only.",
@@ -1059,7 +1172,7 @@ const translations = <String, (String, String)>{
   ),
   "{0}  v{1}  缺少文件": ("{0}  v{1}  Missing files", "{0}  v{1}  ファイル不足"),
   "{0}  缺少依赖 {1}  v{2}": ("{0}  Requires {1}  v{2}", "{0}  依存不足 {1}  v{2}"),
-  "文件过大：{0}": ("File too large · {0}", "ファイルが大きすぎます · {0}"),
+  "文件过大：{0}": ("File too large  {0}", "ファイルが大きすぎます  {0}"),
   "农业与食物": ("Farming & food", "農業・食料"),
   "建筑与家具": ("Building & furniture", "建築・家具"),
   "工具与装备": ("Tools & gear", "道具・装備"),
@@ -1132,9 +1245,9 @@ const translations = <String, (String, String)>{
     "Checking availability without downloading files.",
     "ファイルを取得せずに確認しています。",
   ),
-  "方块仓直装暂不可用 · HTTP {0}": (
-    "Direct install unavailable · HTTP {0}",
-    "直接取得不可 · HTTP {0}",
+  "方块仓直装暂不可用  HTTP {0}": (
+    "Direct install unavailable  HTTP {0}",
+    "直接取得不可  HTTP {0}",
   ),
   "可直接安装。": ("Direct install available.", "直接インストールできます。"),
   "本机已有相同 ID 的外部包。可点「本机详情」查看文件及版本。请勿直接删除正在使用的文件。": (
@@ -1179,15 +1292,15 @@ const translations = <String, (String, String)>{
   "确认下载并补齐": ("Download missing packs", "不足パックを取得"),
   "确认下载并更新": ("Download and update", "ダウンロードして更新"),
   "确认下载并覆盖": ("Download and replace", "ダウンロードして上書き"),
-  "可复用缓存 {0}  ·  {1} 个文件": ("Cached {0}  ·  Files {1}", "再利用 {0}  ·  {1} ファイル"),
+  "可复用缓存 {0}  {1} 个文件": ("Cached {0}  Files {1}", "再利用 {0}  {1} ファイル"),
   "本次下载 0 B，确认后直接校验并安装缓存文件。": (
     "Download 0 B. Verify and install from cache after confirmation.",
     "ダウンロード 0 B。確認後にキャッシュを検証し導入します。",
   ),
   "查询中…": ("Checking…", "確認中…"),
-  "预计下载 {0}  ·  {1} 个文件": (
-    "Download {0}  ·  Files {1}",
-    "ダウンロード {0} · {1} ファイル",
+  "预计下载 {0}  {1} 个文件": (
+    "Download {0}  Files {1}",
+    "ダウンロード {0}  {1} ファイル",
   ),
   "尚未下载模板。确认后校验并自动安装。": (
     "Confirm to download, verify and install the template.",
@@ -1201,7 +1314,7 @@ const translations = <String, (String, String)>{
     "Skins are handled separately in Minecraft.",
     "付属スキンはゲームが管理します。",
   ),
-  "世界模板 v{0} · 仅写入商城模板目录，不会修改已有存档。游戏仍会核验使用权。": (
+  "世界模板 v{0}  仅写入商城模板目录，不会修改已有存档。游戏仍会核验使用权。": (
     "Template v{0} goes in the store folder only. Existing worlds are unchanged. Minecraft verifies access.",
     "テンプレート v{0} をストアにのみ導入します。既存ワールドは変更せず、利用権はゲームが確認します。",
   ),
@@ -1218,7 +1331,7 @@ const translations = <String, (String, String)>{
     "Same version. Download only for repair or reinstall.",
     "同じ版です。修復や再インストール時のみ取得してください。",
   ),
-  "使用中的世界  ·  {0}": ("Used in  ·  {0}", "使用中  ·  {0}"),
+  "使用中的世界  {0}": ("Used in  {0}", "使用中  {0}"),
   "旧文件移至回收站。需要更新世界引用时会先备份，保留载入顺序和兼容的子包设置。": (
     "Old files move to Trash. World references are backed up before updates. Order and compatible subpacks are kept.",
     "旧版はごみ箱に移動します。参照更新前にバックアップし、順序と互換サブパックを保持します。",
@@ -1237,7 +1350,7 @@ const translations = <String, (String, String)>{
   "将降级": ("Downgrade", "旧版へ"),
   "本机版本": ("Local", "現在の版"),
   "未安装": ("Not installed", "未導入"),
-  "模组包 · {0}": ("Pack · {0}", "パック · {0}"),
+  "模组包  {0}": ("Pack  {0}", "パック  {0}"),
   "商城版本": ("Store version", "ストア版"),
   "账号、游戏目录或商城资料已变更，请重新查看后再操作。": (
     "Account, game folder or listing changed. Check again.",
@@ -1261,9 +1374,9 @@ const translations = <String, (String, String)>{
   ),
   "正在读取已验证的缓存": ("Reading verified cache", "キャッシュを読み込み中"),
   "正在准备下载": ("Preparing download", "ダウンロードを準備中"),
-  "下载 {0} / {1}  ·  {2}{3}": (
-    "Download {0} / {1}  ·  {2}{3}",
-    "ダウンロード {0} / {1}  ·  {2}{3}",
+  "下载 {0} / {1}  {2}{3}": (
+    "Download {0} / {1}  {2}{3}",
+    "ダウンロード {0} / {1}  {2}{3}",
   ),
   "正在校验包 ID、版本和配套文件": (
     "Verifying pack IDs, versions and files",
@@ -1380,13 +1493,9 @@ const translations = <String, (String, String)>{
     "「{0}」の{1}マニフェストを読めません",
   ),
   "无法检查「{0}」的{1}": ("Can’t check {1} in “{0}”", "「{0}」の{1}を確認できません"),
-  "「{0}」模板目录不可用": (
-    "Template folder unavailable for “{0}”",
-    "「{0}」のテンプレートがありません",
-  ),
   "「{0}」存在无效的{1}历史条目": ("Invalid {1} history in “{0}”", "「{0}」の{1}履歴が無効です"),
   "「{0}」的{1}历史不可读": ("Unreadable {1} history in “{0}”", "「{0}」の{1}履歴を読めません"),
-  "不支持链接目录或文件：{0}": ("Links unsupported · {0}", "リンクは未対応です · {0}"),
+  "不支持链接目录或文件：{0}": ("Links unsupported  {0}", "リンクは未対応です  {0}"),
   "目录不在指定范围内。": ("Folder outside allowed location.", "対象範囲外です。"),
   "请先保存并退出基岩版游戏或服务端，再修改游戏文件。当前的调整会保留。": (
     "Save and exit Bedrock or the server before editing files. Your changes will be kept.",
@@ -1521,11 +1630,17 @@ const translations = <String, (String, String)>{
   ),
   "基岩版模组管理器": ("Bedrock Mod Manager", "統合版 Mod 管理"),
   "世界列表": ("Worlds", "ワールド"),
+  "刷新世界列表": ("Refresh world list", "ワールド一覧を更新"),
+  "世界列表已刷新": ("World list refreshed", "ワールド一覧を更新しました"),
   "离线新建世界": ("Create a world offline", "オフラインで作成"),
   "未检测到游戏目录": ("Game folder not found", "ゲームフォルダー未検出"),
   "还没有本地存档": ("No local worlds yet", "ローカルワールドなし"),
   "保存当前启用列表和顺序": ("Save active mods and load order", "有効な Mod と順序を保存"),
-  "载入预设「{0}」": ("Load “{0}”", "「{0}」を読み込む"),
+  "查看预设「{0}」": ("View “{0}”", "「{0}」を表示"),
+  "预设详情 {0}": ("Preset details {0}", "プリセット詳細 {0}"),
+  "匹配模板 {0}": ("Matching template {0}", "対応テンプレート {0}"),
+  "配置 {0}": ("Configuration {0}", "設定 {0}"),
+  "预设中没有{0}。": ("No {0} in this preset.", "このプリセットに{0}はありません。"),
   "载入预设": ("Load preset", "プリセットを読み込む"),
   "用当前配置覆盖": ("Replace with current setup", "現在の設定で上書き"),
   "预设操作": ("Preset options", "プリセット操作"),
@@ -1533,12 +1648,12 @@ const translations = <String, (String, String)>{
   "保存后可跨世界复用": ("Reuse a setup across worlds", "他のワールドでも使えます"),
   "保存当前配置": ("Save current setup", "現在の設定を保存"),
   "游戏运行中": ("Game running", "起動中"),
-  "{0} 个包  ·  {1}/{2}": ("{0} packs  ·  {1}/{2}", "{0} パック  ·  {1}/{2}"),
+  "{0} 个包  {1}/{2}": ("{0} packs  {1}/{2}", "{0} パック  {1}/{2}"),
   "配置异常": ("Invalid settings", "設定エラー"),
   "开始管理模组": ("Manage your mods", "Mod 管理を開始"),
   "选择游戏目录以连接基岩版": ("Choose your Bedrock game folder", "統合版のゲームフォルダーを選択"),
   "新建或载入一个本地世界": ("Create or load a local world", "ワールドを作成または読み込み"),
-  "配置读取异常 · 查看原因": ("Settings error · Details", "設定エラー · 詳細"),
+  "配置读取异常  查看原因": ("Settings error  Details", "設定エラー  詳細"),
   "{0} 行为包": ("{0} behavior", "行動 {0}"),
   "{0} 资源包": ("{0} resource", "リソース {0}"),
   "打开世界文件夹": ("Open world folder", "ワールドフォルダーを開く"),
@@ -1629,10 +1744,6 @@ const translations = <String, (String, String)>{
     "ワールド名を 1～64 文字で入力してください。",
   ),
   "无效的游戏难度。": ("Invalid difficulty.", "難易度が無効です。"),
-  "新世界只能直接使用可用的共享包和开发包。\n{0}": (
-    "New worlds can only use available shared or development packs.\n{0}",
-    "新しいワールドには利用可能な共有パックまたは開発パックだけを使用できます。\n{0}",
-  ),
   "已有同名世界，请更换名称。": (
     "A world with this name exists. Choose another name.",
     "同名のワールドがあります。別の名前にしてください。",
@@ -1792,8 +1903,18 @@ const translations = <String, (String, String)>{
   ),
   "界面语言": ("Language", "表示言語"),
   "语言设置未保存": ("Language preference could not be saved", "言語設定を保存できませんでした"),
-  "正式版 · UWP": ("Release · UWP", "通常版 · UWP"),
-  "预览版 · UWP": ("Preview · UWP", "プレビュー · UWP"),
+  "正式版  UWP": ("Release  UWP", "通常版  UWP"),
+  "预览版  UWP": ("Preview  UWP", "プレビュー  UWP"),
   "「{0}」已更新": ("Updated {0}", "「{0}」を更新しました"),
   "「{0}」已安装": ("Installed {0}", "「{0}」をインストールしました"),
 };
+
+// 扫描、下载等后台任务的结果可跨语言切换复用，参数也可以是另一条消息。
+class LocalizedText {
+  final String key;
+  final List<Object?> args;
+  const LocalizedText(this.key, [this.args = const []]);
+  String get value => tr(key, args);
+  @override
+  String toString() => value;
+}

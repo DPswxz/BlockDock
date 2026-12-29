@@ -53,6 +53,15 @@ Json CacheOnly(const Json& view) {
   for (const auto& item : rows) {
     Json row;
     for (auto key : {"id","name","type","creator"}) row[key]=item.at(key).get<std::string>();
+    row["titles"]=Json::object();
+    if (const auto titles=item.find("titles"); titles!=item.end() && titles->is_object()) {
+      for (auto locale : {"zh-CN","en-US","ja-JP","NEUTRAL"}) {
+        const auto label=titles->find(locale);
+        if (label!=titles->end() && label->is_string() &&
+            label->get_ref<const std::string&>().find_first_not_of(" \t\r\n")!=std::string::npos)
+          row["titles"][locale]=*label;
+      }
+    }
     row["packIds"]=item.at("packIds").get<std::vector<std::string>>();
     row["listed"]=item.value("listed",false);
     // 旧版缓存可以没有版本字段，仍不保留附件、链接或下载参数。

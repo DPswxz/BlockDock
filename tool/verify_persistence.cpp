@@ -3,12 +3,15 @@
 #include <windows.h>
 #include <fstream>
 #include <iostream>
+#include <map>
 
 namespace {
 const std::string profile = "abcdabcd12341234", other = "abcdabcd12341235";
 const std::string client="12345678-1234-1234-1234-123456789abc";
 const std::string fakeToken = "synthetic-refresh-value";
 const std::string fakeTitle = "synthetic-private-inventory";
+const std::map<std::string,std::string> fakeTitles{
+    {"zh-CN",fakeTitle},{"en-US","Farm"},{"ja-JP","農場"},{"NEUTRAL","Base"}};
 int renewCount = 0, inventoryCount = 0;
 bool unauthorized = false, revoked = false, offline = false;
 void check(bool condition) { if (!condition) throw std::runtime_error("account persistence check failed"); }
@@ -28,6 +31,7 @@ sdk::Result<sdk::InventoryLogin> RenewTest(const std::string& token,const sdk::C
 sdk::Result<sdk::Inventory> InventoryTest(const sdk::Session&,std::stop_token,const sdk::Inventory* previous) {
   if (previous) {
     check(previous->purchases.size()==1 && !previous->purchases[0].files.empty());
+    check(previous->purchases[0].titles==fakeTitles);
     auto result=*previous;
     result.reusedIds={"demo"};
     return result;
@@ -35,6 +39,7 @@ sdk::Result<sdk::Inventory> InventoryTest(const sdk::Session&,std::stop_token,co
   ++inventoryCount;
   if (unauthorized) { unauthorized=false; return std::unexpected("Minecraft inventory failed (HTTP 401)"); }
   sdk::Purchase test{.id="demo",.packIds={"a","b"},.name=fakeTitle,.type="addon",.listed=true};
+  test.titles=fakeTitles;
   test.imageUrl="https://content2.prod.catalog.playfab.com/cover.png?sig=never-save";
   test.identities.push_back({"11111111-1111-1111-1111-111111111111","resourcepack","1.0.22"});
   test.files.push_back({"https://example.invalid/secret.mcaddon?sig=never-save"});
@@ -62,6 +67,7 @@ void Tests(const std::filesystem::path& root) {
     check(view.at("cacheScope")==std::string(64,'a'));
     check(view.at("renewIn")<=3300 && view.at("renewIn")>3200);
     check(view.at("purchases").at(0).at("files").size()==1);
+    check(view.at("purchases").at(0).at("titles")==Json(fakeTitles));
     check(view.at("purchases").at(0).at("thumbnail").get<std::string>().ends_with("cover.png?sig=never-save"));
     const auto unchanged=Run(first,"check");
     check(unchanged.at("phase")=="unchanged" && !unchanged.contains("purchases") && inventoryCount==1);
@@ -75,9 +81,21 @@ void Tests(const std::filesystem::path& root) {
   check(vault.Read(profile)->cache.dump().find("never-save")==std::string::npos);
   std::cout<<"DPAPI encrypted on disk. No plain token, raw title or cached download URL.\n";
   {
+    auto record=vault.Read(profile).value();
+    auto& item=record.cache.at("purchases").at(0);
+    item.erase("titles");
+    check(vault.Save(profile,record));
+    const auto legacy=vault.Read(profile)->cache.at("purchases").at(0);
+    check(legacy.at("name")==fakeTitle && legacy.at("titles").empty());
+    item["titles"]=fakeTitles;
+    item["titles"]["privateUrl"]="https://example.invalid/?sig=never-save";
+    check(vault.Save(profile,record));
+  }
+  {
     Bridge second(vault,api);
     auto saved=second.Call("attach",profile,"");
     check(saved.at("phase")=="cached" && saved.at("purchases").at(0).at("name")==fakeTitle);
+    check(saved.at("purchases").at(0).at("titles")==Json(fakeTitles));
     check(!saved.contains("cacheScope"));
     check(!saved.at("purchases").at(0).contains("thumbnail"));
     check(!saved.at("purchases").at(0).contains("files") && saved.dump().find(fakeToken)==std::string::npos);

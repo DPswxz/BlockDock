@@ -251,7 +251,7 @@ extension _CloudView on _HomeState {
                       ]),
                     ),
                   ] else if (market.error.isNotEmpty) ...[
-                    note(nativeText(market.error), color: peach),
+                    note(market.error, color: peach),
                     if (market.xboxAdvice.isNotEmpty) ...[
                       gap(7),
                       note(market.xboxAdvice, color: ink),
@@ -364,14 +364,14 @@ extension _CloudView on _HomeState {
         if (f != AccountFilter.updates || updates > 0 || offerFilter == f) f,
     ];
     final notice = market.error.isNotEmpty
-        ? tr("当前显示缓存。{0}", [nativeText(market.error)])
+        ? tr("当前显示缓存。{0}", [market.error])
         : market.loading
         ? _reportUpdates
               ? tr('正在检查更新…')
               : tr('正在同步库…')
         : _waitingForSizes
         ? tr('正在读取模组容量…')
-        : nativeText(market.notice);
+        : market.notice;
     return Column(
       children: [
         Padding(
@@ -590,15 +590,15 @@ extension _CloudView on _HomeState {
         if (o.skinIds.isNotEmpty) tr('附带的皮肤由基岩版管理，不参与模组下载和更新。'),
         if (o.packIds.isNotEmpty) tr("\n模组包 ID\n{0}", [o.packIds.join("\n")]),
         for (final mod in match.groups) ...[
-          '\n${mod.name} · ${mod.location}',
+          '\n${mod.name}  ${mod.location}',
           for (final part in mod.parts.resourcesFirst)
-            tr("{0}  ·  当前版本 v{1}", [part.kind.label, part.version]),
+            tr("{0}  当前版本 v{1}", [part.kind.label, part.version]),
         ],
         if (match.comparisons.isNotEmpty &&
             (o.versions.isNotEmpty || match.groups.isNotEmpty)) ...[
           tr("\n版本对比{0}", [market.showingCache ? tr("（上次同步）") : ""]),
           for (final pair in match.comparisons.resourcesFirst)
-            tr("{0}  ·  本机 {1}  →  商城 {2}", [
+            tr("{0}  本机 {1}  →  商城 {2}", [
               pair.kind?.label ?? pair.id,
               pair.local ?? tr("未匹配"),
               pair.remote ?? tr("未提供"),
@@ -630,7 +630,7 @@ extension _CloudView on _HomeState {
                             match.label,
                             if (match.creator.isNotEmpty) match.creator,
                             if (!change && version.isNotEmpty) version,
-                          ].join('  ·  '),
+                          ].join('  '),
                           12,
                           muted,
                         ),
@@ -708,7 +708,20 @@ extension _CloudView on _HomeState {
                 badge(match.state.label, peach),
                 gap(8),
               ],
-              if (match.localTemplate != null)
+              if (match.localTemplate?.canCreate == true) ...[
+                square(
+                  Icons.folder_outlined,
+                  tr('打开模板目录'),
+                  () => open(match.localTemplate!.path),
+                ),
+                gap(6),
+                action(
+                  tr('用模板创建'),
+                  Icons.add_rounded,
+                  () => newWorld(fromTemplate: match.localTemplate),
+                  primary: true,
+                ),
+              ] else if (match.localTemplate != null)
                 action(
                   tr('打开模板目录'),
                   Icons.folder_outlined,

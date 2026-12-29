@@ -94,7 +94,7 @@ Widget _review(InstallBatch batch, {String? product, bool finalStep = false}) {
       note(
         batch.affected.isEmpty
             ? tr('没有世界启用这套旧包。')
-            : tr("使用中的世界  ·  {0}", [batch.affected.join("、")]),
+            : tr("使用中的世界  {0}", [batch.affected.join("、")]),
         color: ink,
       ),
       gap(6),
@@ -160,7 +160,7 @@ Widget _comparison(
             Expanded(
               child: hint(
                 next.name,
-                txt('${next.kind.label}  ·  ${next.name}', 13, ink, bold),
+                txt('${next.kind.label}  ${next.name}', 13, ink, bold),
               ),
             ),
             gap(8),
@@ -183,7 +183,7 @@ Widget _comparison(
           const Divider(height: 1),
           gap(8),
           SelectableText(
-            '${old!.source.badgeLabel}  ·  ${old.path}',
+            '${old!.source.badgeLabel}  ${old.path}',
             style: font(11, muted),
           ),
         ],

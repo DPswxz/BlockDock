@@ -161,7 +161,7 @@ extension _Account on _HomeState {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             txt(
-              tr("{0}  ·  {1} 个文件", [sizeText(usage.bytes), usage.count]),
+              tr("{0}  {1} 个文件", [sizeText(usage.bytes), usage.count]),
               18,
               diamond,
               heavy,
@@ -215,7 +215,7 @@ extension _Account on _HomeState {
     final player = [
       tr('Xbox 玩家'),
       if (market.name.isNotEmpty && market.name != 'Xbox 玩家') market.name,
-    ].join('  ·  ');
+    ].join('  ');
     return ClipRRect(
       borderRadius: round(14),
       child: CustomPaint(
@@ -247,7 +247,7 @@ extension _Account on _HomeState {
               gap(6),
               txt(
                 signedIn
-                    ? '$player  ·  ${market.showingCache ? tr("缓存") : tr("最近同步")}  ${market.updated == null ? tr("尚未同步") : stamp(market.updated!)}${market.renewable && market.saved ? tr("  ·  自动登录已开启") : ""}'
+                    ? '$player  ${market.showingCache ? tr("缓存") : tr("最近同步")}  ${market.updated == null ? tr("尚未同步") : stamp(market.updated!)}${market.renewable && market.saved ? tr("  自动登录已开启") : ""}'
                     : market.loading
                     ? tr('正在连接微软账户，请在「我的库」查看进度。')
                     : tr('登录后查看我的库，按包 ID 匹配本机文件。'),
@@ -603,7 +603,7 @@ extension _Account on _HomeState {
                         child: txt(
                           world == null
                               ? tr('未选择世界')
-                              : tr("当前世界  ·  {0}", [world!.name]),
+                              : tr("当前世界  {0}", [world!.name]),
                           12.5,
                           muted,
                         ),

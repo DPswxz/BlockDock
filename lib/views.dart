@@ -43,7 +43,9 @@ extension _Views on _HomeState {
         width: 320,
       ),
     );
-    if (!mounted || choice == null) return;
+    if (!mounted || choice == null || choice == appLanguage) return;
+    _noticeTimer?.cancel();
+    _notice.value = null;
     final app = context.findAncestorStateOfType<_BlockDockState>();
     if (app != null && !app.setLanguage(choice)) flash(tr('语言设置未保存'));
   }
@@ -120,12 +122,25 @@ extension _Views on _HomeState {
               children: [
                 title(
                   tr('世界列表'),
-                  square(
-                    Icons.add_rounded,
-                    tr('离线新建世界'),
-                    newWorld,
-                    size: 27,
-                    iconSize: 19,
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      square(
+                        Icons.refresh_rounded,
+                        tr('刷新世界列表'),
+                        refreshWorlds,
+                        size: 27,
+                        iconSize: 18,
+                      ),
+                      gap(3),
+                      square(
+                        Icons.add_rounded,
+                        tr('离线新建世界'),
+                        newWorld,
+                        size: 27,
+                        iconSize: 19,
+                      ),
+                    ],
                   ),
                 ),
                 gap(8),
@@ -179,11 +194,10 @@ extension _Views on _HomeState {
                           gap(9),
                           Expanded(
                             child: hint(
-                              tr("载入预设「{0}」", [entry.key]),
+                              tr("查看预设「{0}」", [entry.key]),
                               txt(entry.key, 13, ink, med),
                             ),
                           ),
-                          txt('${groups.ordered(entry.value).length}', 12, dim),
                           pop<String>(
                             [
                               (
@@ -211,7 +225,7 @@ extension _Views on _HomeState {
                         ],
                       ),
                     ),
-                    () => presetAction('load', entry.key),
+                    () => presetDetails(entry.key),
                   ),
                 if (prefs.presets.isEmpty)
                   Tap(
@@ -283,7 +297,12 @@ extension _Views on _HomeState {
           padding: const EdgeInsets.all(8),
           child: Row(
             children: [
-              art(item.icon, slim ? 32 : 38, world: true),
+              art(
+                item.icon,
+                slim ? 32 : 38,
+                world: true,
+                modified: item.iconModified,
+              ),
               gap(10),
               Expanded(
                 child: Column(
@@ -298,7 +317,7 @@ extension _Views on _HomeState {
                     gap(4),
                     txt(
                       item.error == null
-                          ? tr("{0} 个包  ·  {1}/{2}", [
+                          ? tr("{0} 个包  {1}/{2}", [
                               item.config.length,
                               item.modified.month,
                               two(item.modified.day),
@@ -376,7 +395,7 @@ extension _Views on _HomeState {
                         )
                       else if (w.error != null)
                         Tap(
-                          txt(tr('配置读取异常 · 查看原因'), 13, red),
+                          txt(tr('配置读取异常  查看原因'), 13, red),
                           () => message(tr('读取失败'), w.error!),
                         )
                       else
@@ -1123,7 +1142,7 @@ extension _Views on _HomeState {
                         if (!active) tr('配套未启用') else if (!m.pair) m.type,
                         m.badgeLabel,
                         spaceOf(pack),
-                      ].join(' · ');
+                      ].join('  ');
                       return Padding(
                         key: ValueKey((primary, m.key)),
                         padding: const EdgeInsets.only(bottom: 7),
@@ -1183,7 +1202,7 @@ extension _Views on _HomeState {
                                           m.parts.resourcesFirst
                                               .map(
                                                 (x) =>
-                                                    '${x.kind.label} · ${spaceOf(x)}',
+                                                    '${x.kind.label}  ${spaceOf(x)}',
                                               )
                                               .join('\n'),
                                           txt(

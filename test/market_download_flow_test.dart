@@ -230,7 +230,7 @@ void main() {
     await refresh();
     await tap('更新');
     await waitFor('确认下载并更新');
-    expect(find.textContaining('使用中的世界  ·  示例存档'), findsOneWidget);
+    expect(find.textContaining('使用中的世界  示例存档'), findsOneWidget);
     expect(downloads, hasLength(1));
     await tap('确认下载并更新');
     await waitFor('「模拟视觉包 2.2」已更新', notice: true);

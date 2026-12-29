@@ -22,6 +22,7 @@ import 'sizes.dart';
 import 'shelf.dart';
 import 'storage.dart';
 import 'widgets.dart';
+import 'world_import.dart';
 import 'world_writer.dart';
 
 part 'actions.dart';
@@ -54,7 +55,11 @@ class BlockDock extends StatefulWidget {
     this.publicClientId = '',
     this.fetchContent,
     this.contentLength,
+    this.isGameRunning = gameRunning,
+    this.sendWorldImport = requestWorldImport,
   });
+  final bool Function() isGameRunning;
+  final bool Function(String) sendWorldImport;
   final FetchContent? fetchContent;
   final Future<int?> Function(Uri)? contentLength;
   final String? dataHome;
@@ -188,6 +193,8 @@ class _BlockDockState extends State<BlockDock> {
       dataHome: widget.dataHome,
       fetchContent: widget.fetchContent,
       contentLength: widget.contentLength,
+      isGameRunning: widget.isGameRunning,
+      sendWorldImport: widget.sendWorldImport,
     ),
   );
 }
@@ -235,7 +242,33 @@ _Scan _scan((String?, String?, String) input) {
   );
 }
 
-Library _localLibrary(Layout layout) => layout.scan(null, includeStore: false);
+PresetPlan _checkPreset((Layout, NewWorld) args) =>
+    NewWorld.checkPreset(args.$1, args.$2.packs, template: args.$2.template);
+
+// 预设只记录包引用。仅在它们唯一指向一个可用模板时预选该模板。
+({List<Pack> packs, String? path}) _presetTemplates(
+  (List<WorldTemplate>, StackSet) args,
+) {
+  final (templates, preset) = args;
+  final packs = <Pack>[];
+  final matches = <String>{};
+  for (final t in templates) {
+    final defaults = World.read(t.path).config;
+    for (final pack in t.packs([])) {
+      if (preset.find(pack.kind, pack.id)?.version != pack.version) continue;
+      packs.add(pack);
+      if (defaults.find(pack.kind, pack.id)?.version == pack.version) {
+        matches.add(t.path);
+      }
+    }
+  }
+  final path = matches.length == 1 ? matches.single : null;
+  return (
+    packs: packs,
+    path: templates.any((t) => t.path == path && t.canCreate) ? path : null,
+  );
+}
+
 Library _readLib((Layout, World) args) => args.$1.scan(args.$2);
 void _apply((Preferences, Layout, World, StackSet) args) =>
     args.$1.apply(args.$2, args.$3, args.$4);
@@ -246,6 +279,8 @@ List<Pack> _commitFiles((InstallBatch, Preferences, InstallMode?) args) =>
     args.$1.commit(args.$2, mode: args.$3);
 void _cleanFiles(InstallBatch batch) => batch.dispose();
 String _create((Layout, NewWorld) args) => args.$2.create(args.$1);
+String _exportWorld((Layout, NewWorld, String) args) =>
+    args.$2.exportForImport(args.$1, args.$3);
 Future<String> _archive((Preferences, World) args) =>
     backupWorld(args.$1, args.$2);
 Future<SharePlan> _inspectShare((Layout, Mod) args) =>
@@ -268,7 +303,11 @@ class Home extends StatefulWidget {
     this.dataHome,
     this.fetchContent,
     this.contentLength,
+    this.isGameRunning = gameRunning,
+    this.sendWorldImport = requestWorldImport,
   });
+  final bool Function() isGameRunning;
+  final bool Function(String) sendWorldImport;
   final FetchContent? fetchContent;
   final Future<int?> Function(Uri)? contentLength;
   final String? dataHome;
@@ -333,6 +372,7 @@ class _HomeState extends State<Home> {
     );
     // 切换目录期间先等待本机索引就绪，防止两个目录的清单混用。
     if (market.scope != (layout?.key ?? '0000000000000000')) return;
+    market.localizeInstalled(library, templates);
     if (showAccount && market.hasList) _bindSizeCache(layout?.key);
     repaint();
     _pendingSizes = market.phase == 'done' && !showAccount;
@@ -356,6 +396,7 @@ class _HomeState extends State<Home> {
   List<World> worlds = [];
   World? world;
   bool playing = false;
+  bool _creatingWorld = false;
   String? initError;
   List<WorldTemplate> templates = [];
   Library library = Library([], {}, []);
@@ -409,7 +450,7 @@ class _HomeState extends State<Home> {
     market.addListener(_marketChanged);
     lifecycle = AppLifecycleListener(
       onExitRequested: () async {
-        if (busy != null) return AppExitResponse.cancel;
+        if (busy != null || _creatingWorld) return AppExitResponse.cancel;
         return await discard() ? AppExitResponse.exit : AppExitResponse.cancel;
       },
     );
@@ -515,6 +556,7 @@ class _HomeState extends State<Home> {
       _storeScanned = data.storeScanned;
       templates = data.templates;
       library = data.lib;
+      market.localizeInstalled(library, templates);
       playing = data.playing;
       if (!preserve) {
         draft = world?.config.copy() ?? StackSet();

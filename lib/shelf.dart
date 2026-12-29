@@ -12,18 +12,25 @@ import 'trash.dart';
 class PastPack {
   final String id, version;
   final Kind kind;
-  String name;
+  PackText _text;
+  String get name {
+    final value = _text.value;
+    return value.isEmpty ? tr("未知包  {0}", [id.substring(0, 8)]) : value;
+  }
+
   final Set<String> worlds = {};
 
-  PastPack(this.id, this.version, this.kind, this.name);
+  PastPack(this.id, this.version, this.kind, this._text);
 }
 
 /// 已下载列表仍由模组库提供，这里只处理本机未安装的内容。
 class Shelf {
   final List<TrashItem> restorable;
   final List<PastPack> missing;
-  final List<String> warnings;
-  const Shelf(this.restorable, this.missing, this.warnings);
+  final List<LocalizedText> _warnings;
+  List<String> get warnings =>
+      {for (final warning in _warnings) warning.value}.toList();
+  const Shelf(this.restorable, this.missing, this._warnings);
   static const empty = Shelf([], [], []);
 
   static Shelf scan(
@@ -32,7 +39,7 @@ class Shelf {
     List<World> worlds,
     Library library,
   ) {
-    final warnings = <String>[];
+    final warnings = <LocalizedText>[];
     final restorable = <TrashItem>[];
     final past = <String, PastPack>{};
     final known = <String>{
@@ -73,7 +80,7 @@ class Shelf {
         }
       }
     } catch (e) {
-      warnings.add(tr("有回收站记录无法读取。{0}", [e]));
+      warnings.add(LocalizedText("有回收站记录无法读取。{0}", [scanError(e)]));
     }
     for (final world in worlds) {
       final local = <String>{};
@@ -85,36 +92,28 @@ class Shelf {
             try {
               local.add(Pack.read(d.path, kind, Source.world).key);
             } catch (_) {
-              warnings.add(tr("「{0}」有{1}清单无法读取", [world.name, kind.label]));
+              warnings.add(
+                LocalizedText("「{0}」有{1}清单无法读取", [world.name, kind.labelText]),
+              );
             }
           }
         } catch (_) {
-          warnings.add(tr("无法检查「{0}」的{1}", [world.name, kind.label]));
-        }
-      }
-      if (File(p.join(world.path, 'manifest.json')).existsSync() &&
-          layout.store != null) {
-        // 只有模板世界还需匹配商店模板目录。
-        try {
-          local.addAll(
-            layout
-                .scan(world)
-                .packs
-                .where((pack) => pack.source == Source.template)
-                .map((pack) => pack.key),
+          warnings.add(
+            LocalizedText("无法检查「{0}」的{1}", [world.name, kind.labelText]),
           );
-        } catch (_) {
-          warnings.add(tr("「{0}」模板目录不可用", [world.name]));
         }
       }
-      void remember(String id, String version, Kind kind, String name) {
+      for (final t in WorldTemplate.matching(layout, world, warnings)) {
+        local.addAll(t.packs(warnings).map((pack) => pack.key));
+      }
+      void remember(String id, String version, Kind kind, PackText text) {
         final key = '$id@$version';
         if (known.contains(key) || local.contains(key)) return;
         final rec = past.putIfAbsent(
           key,
-          () => PastPack(id, version, kind, name),
+          () => PastPack(id, version, kind, const PackText('')),
         );
-        if (rec.name.isEmpty) rec.name = name;
+        rec._text = rec._text.withFallback(text);
         rec.worlds.add(world.name);
       }
 
@@ -125,40 +124,41 @@ class Shelf {
             checkUnder(world.path, path);
             for (final row in readObject(path)['packs'] as List) {
               try {
-                final names = row['name'];
-                final name = names is Map
-                    ? names['zh_CN'] ??
-                          names['en_US'] ??
-                          names.values.firstOrNull
-                    : names;
                 remember(
                   parseId(row['uuid']),
                   versionParts(row['version']).join('.'),
                   kind,
-                  name is String ? plain(name) : '',
+                  PackText.fromJson(row['name']),
                 );
               } catch (_) {
-                warnings.add(tr("「{0}」存在无效的{1}历史条目", [world.name, kind.label]));
+                warnings.add(
+                  LocalizedText("「{0}」存在无效的{1}历史条目", [
+                    world.name,
+                    kind.labelText,
+                  ]),
+                );
               }
             }
           } catch (_) {
-            warnings.add(tr("「{0}」的{1}历史不可读", [world.name, kind.label]));
+            warnings.add(
+              LocalizedText("「{0}」的{1}历史不可读", [world.name, kind.labelText]),
+            );
           }
         }
         for (final ref in world.config[kind]) {
-          remember(ref.id, ref.version, kind, library.names[ref.id] ?? '');
+          remember(
+            ref.id,
+            ref.version,
+            kind,
+            library.nameTexts[ref.id] ?? const PackText(''),
+          );
         }
-      }
-    }
-    for (final pack in past.values) {
-      if (pack.name.isEmpty) {
-        pack.name = tr("未知包 · {0}", [pack.id.substring(0, 8)]);
       }
     }
     return Shelf(
       restorable,
       past.values.toList()..sort((a, b) => a.name.compareTo(b.name)),
-      warnings.toSet().toList(),
+      warnings,
     );
   }
 }

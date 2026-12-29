@@ -25,7 +25,7 @@ inline bool ValidOffer(std::string_view id) {
 }
 
 // 仅由用户在下载方式窗口明确选择后才调用游戏协议。
-inline bool OpenOffer(HWND owner, std::string_view id, bool game,
+inline bool OpenOffer(HWND owner, std::string_view id, bool game, std::string_view language,
                       decltype(&::ShellExecuteW) launch = &::ShellExecuteW) {
   if (!id.empty() && !ValidOffer(id)) return false;
   std::wstring target;
@@ -33,8 +33,10 @@ inline bool OpenOffer(HWND owner, std::string_view id, bool game,
     target = id.empty() ? L"minecraft://openStore?openMarketplaceInventory=Owned"
                         : L"minecraft://openStore?showStoreOffer=";
   } else {
-    target = id.empty() ? L"https://www.minecraft.net/zh-hans/marketplace"
-                        : L"https://www.minecraft.net/zh-hans/marketplace/pdp?id=";
+    // 只使用固定的官网路径，不将外部传入的语言代码直接拼入链接。
+    target = L"https://www.minecraft.net/";
+    target += language == "en" ? L"en-us" : language == "ja" ? L"ja-jp" : L"zh-hans";
+    target += id.empty() ? L"/marketplace" : L"/marketplace/pdp?id=";
   }
   for (const char c : id) target += static_cast<wchar_t>(c);
   return reinterpret_cast<INT_PTR>(launch(owner, L"open", target.c_str(), nullptr, nullptr, SW_SHOWNORMAL)) > 32;

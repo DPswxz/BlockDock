@@ -121,46 +121,55 @@ enum DeliveryIssue {
   final String _label;
 }
 
+class _DeliveryRanges {
+  final values = <LocalizedText>[];
+
+  @override
+  String toString() => values
+      .map((range) => range.value)
+      .toSet()
+      .take(3)
+      .join(appLanguage == 'en' ? ', ' : '、');
+}
+
 class CatalogDelivery {
   final List<Uri> files;
   final Map<Uri, String> attachmentIds;
-  final String reason;
+  final LocalizedText _reason;
+  String get reason => _reason.value;
   final DeliveryIssue issue;
   const CatalogDelivery._(
     this.files,
-    this.reason,
+    this._reason,
     this.issue, [
     this.attachmentIds = const {},
   ]);
   CatalogDelivery subset(Iterable<Uri> requested) => CatalogDelivery._(
     List.unmodifiable(requested),
-    reason,
+    _reason,
     issue,
     attachmentIds,
   );
   bool get available => files.isNotEmpty;
   factory CatalogDelivery.read(Json item, String version) {
-    CatalogDelivery unavailable(DeliveryIssue issue, String why) =>
-        CatalogDelivery._(const [], why, issue);
+    CatalogDelivery unavailable(
+      DeliveryIssue issue,
+      String why, [
+      List<Object?> args = const [],
+    ]) => CatalogDelivery._(const [], LocalizedText(why, args), issue);
     if (item['listed'] == false) {
-      return unavailable(DeliveryIssue.missing, tr('未读取到该商品的目录详情。请先重新同步库。'));
+      return unavailable(DeliveryIssue.missing, '未读取到该商品的目录详情。请先重新同步库。');
     }
     final raw = item['files'];
     final count = item['contentCount'];
     if (count is int && count > 100) {
-      return unavailable(DeliveryIssue.tooMany, tr('商城附件超过 100 个，无法安全确认安装范围。'));
+      return unavailable(DeliveryIssue.tooMany, '商城附件超过 100 个，无法安全确认安装范围。');
     }
     if (raw is! List || raw.isEmpty) {
       if (count is int && count > 0) {
-        return unavailable(
-          DeliveryIssue.noLink,
-          tr('商城列出了附件，但未提供可用的 HTTPS 文件链接。'),
-        );
+        return unavailable(DeliveryIssue.noLink, '商城列出了附件，但未提供可用的 HTTPS 文件链接。');
       }
-      return unavailable(
-        DeliveryIssue.noContent,
-        tr('商城只返回了商品信息，没有提供可直接下载的模组文件。'),
-      );
+      return unavailable(DeliveryIssue.noContent, '商城只返回了商品信息，没有提供可直接下载的模组文件。');
     }
     final game = _version(version);
     final urls = <Uri>{};
@@ -169,7 +178,7 @@ class CatalogDelivery {
     // 仅对有明确优化标记的同类附件择一，独立分发的行为包和资源包仍同时取回。
     final variants = <int, Set<Uri>>{};
     final standard = <Uri>{};
-    final ranges = <String>{};
+    final ranges = _DeliveryRanges();
     var trusted = false, hasUrl = false;
     for (final f in raw.whereType<Json>()) {
       final url = f['url'];
@@ -240,14 +249,14 @@ class CatalogDelivery {
           game < low ||
           game > high) {
         if (low != null && high != null) {
-          ranges.add(
-            tr("{0} 至 {1}", [
-              minText.isEmpty ? tr(tr("不限")) : minText,
-              maxText.isEmpty ? "不限" : maxText,
+          ranges.values.add(
+            LocalizedText("{0} 至 {1}", [
+              minText.isEmpty ? const LocalizedText("不限") : minText,
+              maxText.isEmpty ? const LocalizedText("不限") : maxText,
             ]),
           );
         } else {
-          ranges.add(tr('未能解析兼容范围'));
+          ranges.values.add(const LocalizedText('未能解析兼容范围'));
         }
         continue;
       }
@@ -262,7 +271,7 @@ class CatalogDelivery {
         } else {
           final threshold = _version(tag);
           if (threshold == null || game < threshold) {
-            ranges.add(tr("优化版要求 {0} 或更高", [tag]));
+            ranges.values.add(LocalizedText("优化版要求 {0} 或更高", [tag]));
             continue;
           }
           (variants[threshold] ??= <Uri>{}).add(uri);
@@ -278,35 +287,30 @@ class CatalogDelivery {
       urls.addAll(standard);
     }
     if (urls.isEmpty) {
-      if (ranges.isNotEmpty) {
+      if (ranges.values.isNotEmpty) {
         return unavailable(
           DeliveryIssue.incompatible,
-          tr("当前配置为基岩版 {0}，未找到兼容附件。商城标注的范围为 {1}。", [
-            version,
-            ranges.take(3).join("、"),
-          ]),
+          "当前配置为基岩版 {0}，未找到兼容附件。商城标注的范围为 {1}。",
+          [version, ranges],
         );
       }
       if (trusted) {
-        return unavailable(
-          DeliveryIssue.unsupported,
-          tr('附件类型或扩展名无法识别为可安装的模组包。'),
-        );
+        return unavailable(DeliveryIssue.unsupported, '附件类型或扩展名无法识别为可安装的模组包。');
       }
       if (hasUrl) {
         return unavailable(
           DeliveryIssue.untrusted,
-          tr('商城返回的链接不符合 HTTPS 文件来源检查，已停止直装。'),
+          '商城返回的链接不符合 HTTPS 文件来源检查，已停止直装。',
         );
       }
-      return unavailable(DeliveryIssue.noLink, tr('商城没有提供可用的下载链接。'));
+      return unavailable(DeliveryIssue.noLink, '商城没有提供可用的下载链接。');
     }
     if (urls.length > 16) {
-      return unavailable(DeliveryIssue.tooMany, tr('这个商品的附件过多，请通过游戏安装。'));
+      return unavailable(DeliveryIssue.tooMany, '这个商品的附件过多，请通过游戏安装。');
     }
     return CatalogDelivery._(
       List.unmodifiable(urls),
-      '',
+      const LocalizedText(''),
       DeliveryIssue.available,
       Map.unmodifiable(attachmentIds),
     );

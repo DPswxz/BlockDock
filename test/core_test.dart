@@ -43,6 +43,33 @@ List<int> zip(Map<String, List<int>> files) {
   return ZipEncoder().encode(a);
 }
 
+void expectWorldMode(
+  List<int> data, {
+  required bool creative,
+  required bool cheats,
+}) {
+  final level = latin1.decode(data);
+  void flag(String name, bool enabled) {
+    expect(name.allMatches(level), hasLength(1));
+    expect(
+      level.codeUnitAt(level.indexOf(name) + name.length),
+      enabled ? 1 : 0,
+      reason: name,
+    );
+  }
+
+  expect(
+    level,
+    contains(
+      creative ? 'GameType\x01\x00\x00\x00' : 'GameType\x00\x00\x00\x00',
+    ),
+  );
+  flag('commandsEnabled', cheats);
+  flag('cheatsEnabled', cheats);
+  flag('hasBeenLoadedInCreative', creative || cheats);
+  expect(level, isNot(contains('showcoordinates')));
+}
+
 void main() {
   late Directory temp;
   late Preferences prefs;
@@ -285,6 +312,82 @@ void main() {
     expect(() => install(layout, [addon, addon]), throwsA(isA<Problem>()));
     expect(layout.scan(null).packs, isEmpty);
   });
+  test('原生命令开关默认跟随游戏模式，手动更改不切换游戏模式或添加行为包', () {
+    for (final creative in [false, true]) {
+      final defaults = NewWorld(
+        name: '默认',
+        seed: 1,
+        packs: StackSet(),
+        creative: creative,
+      );
+      expectWorldMode(defaults.level(), creative: creative, cheats: creative);
+      final custom = NewWorld(
+        name: creative ? '关闭命令的创造' : '开启命令的生存',
+        seed: 1,
+        packs: StackSet(),
+        creative: creative,
+        cheats: !creative,
+      );
+      final path = custom.create(layout);
+      expectWorldMode(
+        File(p.join(path, 'level.dat')).readAsBytesSync(),
+        creative: creative,
+        cheats: !creative,
+      );
+      expect(World.read(path).config.length, 0);
+      expect(
+        Directory(p.join(path, Kind.behavior.folder)).existsSync(),
+        isFalse,
+      );
+    }
+  });
+
+  test('新建世界忽略旧预设中的免伤脚本引用，保留原预设', () {
+    final preset = StackSet();
+    preset[Kind.behavior].add(
+      Ref({
+        'pack_id': '5e788d31-f29d-4937-bc49-523a0a037ea3',
+        'version': [1, 0, 0],
+      }),
+    );
+    final spec = NewWorld(name: '旧预设', seed: 1, packs: preset);
+    expect(spec.packs.length, 0);
+    expect(preset.length, 1);
+    final path = spec.create(layout);
+    expect(World.read(path).config.length, 0);
+    expect(Directory(p.join(path, Kind.behavior.folder)).existsSync(), isFalse);
+  });
+
+  test('全局专属包和缺少依赖的独立包在新建预检与写入时都会被拦截', () {
+    final global = manifest(rp, true);
+    global['header']['pack_scope'] = 'global';
+    saveJson(
+      p.join(layout.shared, 'resource_packs', 'global', 'manifest.json'),
+      global,
+    );
+    saveJson(
+      p.join(layout.shared, 'behavior_packs', 'bp', 'manifest.json'),
+      manifest(bp, false, dep: rp),
+    );
+    final preset = StackSet();
+    for (final pack in layout.scan(null).packs) {
+      preset[pack.kind].add(pack.ref);
+    }
+    expect(NewWorld.checkPreset(layout, preset).skipped.length, 2);
+    expect(preset.length, 2);
+    expect(
+      () => NewWorld(name: '全局', seed: 1, packs: preset).create(layout),
+      throwsA(isA<Problem>()),
+    );
+    preset[Kind.resource].clear();
+    expect(NewWorld.checkPreset(layout, preset).available.length, 0);
+    expect(
+      () => NewWorld(name: '依赖', seed: 1, packs: preset).create(layout),
+      throwsA(isA<Problem>()),
+    );
+    expect(layout.listWorlds().length, 1);
+  });
+
   test('离线创建新世界与新库，旧世界不变，不能覆盖同名', () {
     final spec = NewWorld(
       name: '林间小屋',

@@ -30,7 +30,7 @@ String _origin(dynamic s) {
       s.endsWith('.') ||
       s.endsWith(' ') ||
       RegExp(r'[<>:"/\\|?*\x00-\x1F]').hasMatch(s)) {
-    throw Problem(tr('回收站目录名无效。'));
+    throw Problem.localized('回收站目录名无效。');
   }
   return s;
 }
@@ -167,7 +167,7 @@ class TrashItem {
   static List<TrashItem> list(
     Layout layout,
     Preferences prefs, {
-    List<String>? warnings,
+    List<LocalizedText>? warnings,
   }) {
     final items = <TrashItem>[];
     final root = prefs.trashRoot(layout);
@@ -191,7 +191,7 @@ class TrashItem {
           if (!Directory(payload).existsSync()) continue;
           checkUnder(root, payload);
           if ((record['source'] == 'world') != (worldId != null)) {
-            throw Problem(tr('世界内模组来源无效。'));
+            throw Problem.localized('世界内模组来源无效。');
           }
           final src = worldId != null
               ? Source.world
@@ -202,7 +202,7 @@ class TrashItem {
           if (pack.id != record['id'] ||
               (record['version'] != null &&
                   record['version'] != pack.version)) {
-            throw Problem(tr('回收站清单与文件不一致。'));
+            throw Problem.localized('回收站清单与文件不一致。');
           }
           parts.add(pack);
           origins.add(_origin(record['origin']));
@@ -210,13 +210,13 @@ class TrashItem {
         if (parts.isEmpty) continue;
         if (parts.length != records.length ||
             parts.map((x) => x.key).toSet().length != parts.length) {
-          warnings?.add(tr('有一套回收站文件不完整，已跳过。'));
+          warnings?.add(const LocalizedText('有一套回收站文件不完整，已跳过。'));
           continue;
         }
         items.add(TrashItem(d.path, origins, parts, worldId));
       } catch (e) {
         if (warnings == null) rethrow;
-        warnings.add(tr("已跳过无法读取的回收站记录。{0}", [e]));
+        warnings.add(LocalizedText("已跳过无法读取的回收站记录。{0}", [scanError(e)]));
       }
     }
     return items..sort((a, b) => b.folder.compareTo(a.folder));

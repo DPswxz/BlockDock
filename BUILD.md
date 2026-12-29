@@ -1,4 +1,4 @@
-# 构建 · Build
+# 构建  Build
 
 使用 Flutter 3.50.4、Dart 3.14.4、CMake 3.24+ 和支持 C++23 的 Visual Studio 桌面开发工具。
 Use Flutter 3.50.4, Dart 3.14.4, CMake 3.24+ and Visual Studio with Desktop development for C++ and C++23 support.
@@ -14,4 +14,4 @@ flutter build windows --release
 
 Source builds use manual sign-in settings by default. To preconfigure sign-in, register your own public client for personal Microsoft accounts, enable the device code flow and append `--dart-define=BLOCKDOCK_CLIENT_ID=<client-id>` to the build command. The client ID is visible in the binary. Never supply secrets or tokens. Xbox and Marketplace access depends on service authorization.
 
-[Microsoft Entra](https://learn.microsoft.com/entra/identity-platform/scenario-desktop-app-configuration) · [bedrock-account](windows/vendor/bedrock-account/LICENSE) · [nlohmann/json](windows/vendor/json/LICENSE.MIT)
+[Microsoft Entra](https://learn.microsoft.com/entra/identity-platform/scenario-desktop-app-configuration) &emsp; [bedrock-account](windows/vendor/bedrock-account/LICENSE) &emsp; [nlohmann/json](windows/vendor/json/LICENSE.MIT)

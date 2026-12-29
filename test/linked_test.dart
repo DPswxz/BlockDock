@@ -204,7 +204,7 @@ void main() {
     embed(world);
     final local = Mods(layout.scan(world)).list.single;
     expect(local.origin, ModOrigin.thirdParty);
-    expect(local.badgeLabel, '外部 · 世界内');
+    expect(local.badgeLabel, '外部  世界内');
     expect(local.matchesSearch('外部', {}), isTrue);
     expect(local.matchesSearch('世界内', {}), isTrue);
     expect(local.canRemove, isFalse);

@@ -188,12 +188,19 @@ namespace bedrock::account::detail {
                                               text(file, "MaxClientVersion"), optimized, text(file, "Id")});
                 }
             }
-            const auto title = item.value(BEDROCK_STR("Title"), Json::object());
-            purchase.name = text(title, BEDROCK_STR("zh-CN"));
-            if (purchase.name.empty())
-                purchase.name = text(title, BEDROCK_STR("en-US"));
-            if (purchase.name.empty())
-                purchase.name = text(title, BEDROCK_STR("NEUTRAL"));
+            const auto title = item.find(BEDROCK_STR("Title"));
+            if (title != item.end() && title->is_object()) {
+                // 保持旧版 name 的优先级，界面可直接用 titles 切换语言。
+                for (const auto& locale : {BEDROCK_STR("zh-CN"), BEDROCK_STR("en-US"),
+                                            BEDROCK_STR("NEUTRAL"), BEDROCK_STR("ja-JP")}) {
+                    const auto value = title->find(locale);
+                    if (value == title->end() || !value->is_string()) continue;
+                    const auto& label = value->get_ref<const std::string&>();
+                    if (label.find_first_not_of(" \t\r\n") == std::string::npos) continue;
+                    purchase.titles.emplace(locale, label);
+                    if (purchase.name.empty()) purchase.name = label;
+                }
+            }
 
             const auto properties = item.value(BEDROCK_STR("DisplayProperties"), Json::object());
             purchase.creator = text(properties, BEDROCK_STR("creatorName"));
@@ -331,7 +338,9 @@ namespace bedrock::account::detail {
             auto& purchase = result->purchases[i];
             if (previous) {
                 const auto old = std::ranges::find(previous->purchases, purchase.id, &Purchase::id);
-                if (old != previous->purchases.end() && std::ranges::is_permutation(old->packIds, purchase.packIds)) {
+                // 只有单一 name 的旧版快照需要补查标题。未上架的商品无需反复查询。
+                if (old != previous->purchases.end() && (old->name.empty() || !old->titles.empty()) &&
+                    std::ranges::is_permutation(old->packIds, purchase.packIds)) {
                     purchase = *old;
                     result->reusedIds.push_back(purchase.id);
                     continue;

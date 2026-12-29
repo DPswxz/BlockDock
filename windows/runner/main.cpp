@@ -4,6 +4,7 @@
 
 #include "flutter_window.h"
 #include "utils.h"
+#include "window_title.h"
 
 int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
                       _In_ wchar_t *command_line, _In_ int show_command) {
@@ -21,9 +22,11 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   HANDLE instance_lock = CreateMutexW(nullptr, FALSE, L"Local\\BlockDock-1.1-8f120ac1");
   if (instance_lock && GetLastError() == ERROR_ALREADY_EXISTS) {
     HWND previous = nullptr;
-    for (const auto* code : {"zh", "ja", "en"}) {
-      previous = FindWindowW(L"FLUTTER_RUNNER_WIN32_WINDOW", BlockDockTitle(code));
-      if (previous) break;
+    while ((previous = FindWindowExW(nullptr, previous, L"FLUTTER_RUNNER_WIN32_WINDOW",
+                                     nullptr)) != nullptr) {
+      wchar_t caption[128]{};
+      if (GetWindowTextW(previous, caption, ARRAYSIZE(caption)) &&
+          blockdock::IsWindowTitle(caption)) break;
     }
     if (previous) {
       if (IsIconic(previous)) ShowWindow(previous, SW_RESTORE);

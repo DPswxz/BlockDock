@@ -14,6 +14,25 @@ import 'package:path/path.dart' as p;
 import 'core_test.dart' show manifest, bp, rp, third;
 
 void main() {
+  test('内置三语字段用双空格分隔，保留名称中的点和版本号', () {
+    addTearDown(() => appLanguage = 'zh');
+    final separator = RegExp(r'[·∙⋅‧⸱]|\s[•・･.．]\s');
+    for (final entry in translations.entries) {
+      for (final text in [entry.key, entry.value.$1, entry.value.$2]) {
+        expect(text, isNot(matches(separator)), reason: text);
+      }
+    }
+    const name = 'Save · Alpha v1.6.29';
+    for (final (language, label) in const [
+      ('zh', '当前世界'),
+      ('en', 'World'),
+      ('ja', 'ワールド'),
+    ]) {
+      appLanguage = language;
+      expect(tr('当前世界  {0}', [name]), '$label  $name');
+    }
+  });
+
   test('三语模板保留参数，生成的文本不继续替换用户数据', () {
     addTearDown(() => appLanguage = 'zh');
     final slot = RegExp(r'\{\d+\}');
@@ -24,6 +43,11 @@ void main() {
         expect(t.trim(), isNotEmpty, reason: e.key);
         expect(args(t), args(e.key), reason: e.key);
       }
+      expect(
+        e.value.$1,
+        isNot(matches(RegExp(r'[\u3400-\u9fff]'))),
+        reason: e.key,
+      );
     }
     appLanguage = 'en';
     expect(tr('「{0}」已安装', ['my {1} 世界']), 'Installed my {1} 世界');
@@ -129,12 +153,20 @@ void main() {
             ? rp
             : bp,
       );
-      data['header']['name'] = id == bp
-          ? 'A 农场'
-          : id == rp
-          ? 'B 模型'
-          : 'C 整理';
-      saveJson(p.join(root, type.folder, id, 'manifest.json'), data);
+      final folder = p.join(root, type.folder, id);
+      data['header']['name'] = id == third ? 'C 整理' : 'pack.name';
+      saveJson(p.join(folder, 'manifest.json'), data);
+      if (id != third) {
+        for (final e in const {
+          'zh_CN': 'A 农场',
+          'en_US': 'A Farm',
+          'ja_JP': 'A 農場',
+        }.entries) {
+          File(p.join(folder, 'texts', '${e.key}.lang'))
+            ..createSync(recursive: true)
+            ..writeAsStringSync('pack.name=${e.value}');
+        }
+      }
     }
     final prefs = Preferences(p.join(dir.path, 'settings'))
       ..account = root
@@ -171,6 +203,11 @@ void main() {
       await tap(languageNames[appLanguage]!);
       await tap(languageNames[code]!);
       expect(appLanguage, code);
+      expect(
+        find.text(const {'zh': 'A 农场', 'en': 'A Farm', 'ja': 'A 農場'}[code]!),
+        findsWidgets,
+      );
+      expect(find.text('C 整理'), findsWidgets);
       final market = code == 'en'
           ? 'Marketplace'
           : code == 'ja'
@@ -181,7 +218,7 @@ void main() {
       expect(find.text(external), findsWidgets);
       expect(Source.market.badgeLabel, market);
       expect(Source.local.badgeLabel, external);
-      expect(Source.development.badgeLabel, startsWith('$external · '));
+      expect(Source.development.badgeLabel, startsWith('$external  '));
       expect(find.text(tr('账户与商店')), findsOneWidget);
       expect(find.text(tr('撤销')), findsWidgets);
       expect(find.text('测试存档'), findsNWidgets(2));
@@ -195,6 +232,7 @@ void main() {
     appLanguage = 'zh';
     await start();
     expect(appLanguage, 'en');
+    expect(find.text('A Farm'), findsWidgets);
     expect(find.text('Worlds'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });

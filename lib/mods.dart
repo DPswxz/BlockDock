@@ -63,7 +63,11 @@ class Mod {
         ..sort((a, b) => a.kind.index.compareTo(b.kind.index));
   Pack get main => parts.first;
   Pack? part(Kind k) => parts.where((x) => x.kind == k).firstOrNull;
-  String get name => cleanName(main.name);
+  // 有的双包只在资源包内提供翻译，同一语言仍优先行为包。
+  Map<String, String> get localizedNames => parts.length == 1
+      ? main.localizedNames
+      : {for (final part in parts.reversed) ...part.localizedNames};
+  String get name => cleanName(localizedName(localizedNames, main.name));
   String get key => parts.map((x) => x.key).join('/');
   String get id => main.id;
   Source get source => main.source;
@@ -82,12 +86,12 @@ class Mod {
       source == Source.world ? location : source.badgeLabel;
   String get location => origin == null || source == Source.market
       ? source.label
-      : '${origin!.label} · ${source.label}';
+      : '${origin!.label}  ${source.label}';
   bool matchesSearch(String query, Map<String, String> custom) =>
       query.isEmpty ||
       parts.any(
         (x) =>
-            '${x.name} ${x.id} ${x.version} $location $badgeLabel ${category(custom)} ${categoryTitle(category(custom))} $type'
+            '${x.name} ${x.localizedNames.values.join(" ")} ${x.id} ${x.version} $location $badgeLabel ${category(custom)} ${categoryTitle(category(custom))} $type'
                 .toLowerCase()
                 .contains(query),
       );
@@ -98,8 +102,17 @@ class Mod {
   bool get canRemove => parts.every((x) => x.removable && x.source == source);
   bool get pair => parts.length == 2;
   String get type => pair ? tr('双包') : main.kind.label;
-  String category(Map<String, String> custom) =>
-      custom[id] ?? suggestedCategory(name);
+  // 自动分类沿用原来的中文、英文优先级，避免切换语言后模组跳到其它分类。
+  late final _category = suggestedCategory(
+    cleanName(
+      localizedName(
+        main.nameText.translations,
+        main.nameText.original,
+        language: 'zh',
+      ),
+    ),
+  );
+  String category(Map<String, String> custom) => custom[id] ?? _category;
   bool hidden(Set<String> hiddenIds) =>
       parts.any((x) => hiddenIds.contains(x.id));
   bool contains(Pack other) =>

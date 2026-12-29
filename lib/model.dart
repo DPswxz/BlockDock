@@ -9,11 +9,18 @@ typedef Json = Map<String, dynamic>;
 const pretty = JsonEncoder.withIndent('  ');
 
 class Problem implements Exception {
-  final String message;
-  Problem(this.message);
+  final Object _message;
+  Problem(String message) : _message = message;
+  Problem.localized(String key, [List<Object?> args = const []])
+    : _message = LocalizedText(key, args);
+  String get message => _message.toString();
   @override
   String toString() => message;
 }
+
+// 系统和 JSON 错误保留原始诊断，避免把异常对象携带的整份文件传回前台。
+Object scanError(Object error) =>
+    error is Problem ? error._message : error.toString();
 
 enum Kind {
   behavior('行为包', 'behavior'),
@@ -21,6 +28,7 @@ enum Kind {
 
   const Kind(this._label, this.code);
   String get label => tr(_label);
+  LocalizedText get labelText => LocalizedText(_label);
   final String _label, code;
   String get folder => '${code}_packs';
   String get file => 'world_$folder.json';
@@ -57,7 +65,7 @@ enum Source {
 
   String get badgeLabel => switch (this) {
     Source.local => ModOrigin.thirdParty.label,
-    Source.development => tr('外部 · 开发'),
+    Source.development => tr('外部  开发'),
     _ => label,
   };
 }
@@ -67,7 +75,7 @@ final _uuid = RegExp(
 );
 String parseId(dynamic value) {
   final id = value.toString().toLowerCase();
-  if (!_uuid.hasMatch(id)) throw Problem(tr("无效的包 UUID：{0}", [value]));
+  if (!_uuid.hasMatch(id)) throw Problem.localized("无效的包 UUID：{0}", [value]);
   return id;
 }
 
@@ -76,7 +84,7 @@ String versionText(dynamic v) => v is List ? v.join('.') : v.toString();
 List<int> versionParts(dynamic v) {
   final m = RegExp(r'^(\d+)\.(\d+)\.(\d+)(?:[-+][0-9A-Za-z.+-]+)?$')
       .firstMatch(versionText(v));
-  if (m == null) throw Problem(tr("包版本格式有误：{0}", [v]));
+  if (m == null) throw Problem.localized("包版本格式有误：{0}", [v]);
   return [for (int i = 1; i <= 3; i++) int.parse(m[i]!)];
 }
 
@@ -126,18 +134,29 @@ class StackSet {
   List<Json> encode(Kind k) => [for (final ref in this[k]) ref.data];
   Json toJson() => {for (final k in Kind.values) k.code: encode(k)};
   StackSet copy() => StackSet.parse(toJson());
+  // 旧测试版曾附加免伤脚本。保留原存档的真实列表，禁止预设把它带到其他世界。
+  StackSet forPreset() {
+    final result = copy();
+    result[Kind.behavior].removeWhere(
+      (r) => r.id == '5e788d31-f29d-4937-bc49-523a0a037ea3',
+    );
+    return result;
+  }
+
   bool same(StackSet other) =>
       jsonEncode(toJson()) == jsonEncode(other.toJson());
   factory StackSet.parse(Json map) {
     final s = StackSet();
     for (final k in Kind.values) {
       final rows = map[k.code];
-      if (rows is! List) throw Problem(tr("{0}配置不是列表，已停止读取", [k.label]));
+      if (rows is! List) {
+        throw Problem.localized("{0}配置不是列表，已停止读取", [k.labelText]);
+      }
       final seen = <String>{};
       for (final x in rows) {
         final ref = Ref(x as Json);
         if (!seen.add(ref.id)) {
-          throw Problem(tr("{0}有重复引用：{1}，已停止读取", [k.label, ref.id]));
+          throw Problem.localized("{0}有重复引用：{1}，已停止读取", [k.labelText, ref.id]);
         }
         s[k].add(ref);
       }
@@ -151,32 +170,141 @@ class StackSet {
   }
 }
 
+// 扫描可能在后台 isolate 中完成。保留原文和各语言译名，展示时再决定语言。
+class PackText {
+  final String original;
+  final Map<String, String> translations;
+  const PackText(this.original, [this.translations = const {}]);
+
+  String get value => localizedName(translations, original);
+
+  // 复核安装前后文件时，语言切换和文件枚举顺序都不应影响比对。
+  Object toJson() {
+    if (translations.isEmpty) return original;
+    final locales = translations.keys.toList()..sort();
+    return <String, String>{
+      if (original.isNotEmpty) 'NEUTRAL': original,
+      for (final locale in locales) locale: translations[locale]!,
+    };
+  }
+
+  factory PackText.fromJson(Object? names) {
+    if (names is String) return PackText(plain(names));
+    final translations = <String, String>{};
+    if (names is Map) {
+      for (final entry in names.entries) {
+        if (entry.value is! String) continue;
+        final value = plain(entry.value);
+        if (value.isNotEmpty) translations[entry.key.toString()] = value;
+      }
+    }
+    return PackText('', translations);
+  }
+
+  PackText withFallback(PackText other) => PackText(
+    original.isEmpty ? other.original : original,
+    {...other.translations, ...translations},
+  );
+}
+
+// 只提取清单引用的字段。不同语言可能各自缺少标题、说明或某个配置名。
+Map<String, Map<String, String>> readPackTexts(String path, Set<String> keys) {
+  final result = <String, Map<String, String>>{};
+  final dir = Directory(p.join(path, 'texts'));
+  if (FileSystemEntity.typeSync(dir.path, followLinks: false) !=
+      FileSystemEntityType.directory) {
+    return result;
+  }
+  final localeFile = RegExp(
+    r'^(zh|en|ja)(?:[-_][a-z0-9]+)*\.lang$',
+    caseSensitive: false,
+  );
+  try {
+    for (final file in dir.listSync(followLinks: false).whereType<File>()) {
+      if (!localeFile.hasMatch(p.basename(file.path))) continue;
+      final locale = p.basenameWithoutExtension(file.path);
+      try {
+        if (file.lengthSync() > 4 * 1024 * 1024) continue;
+        final text = utf8.decode(file.readAsBytesSync(), allowMalformed: true);
+        for (final line in const LineSplitter().convert(text)) {
+          final eq = line.indexOf('=');
+          if (eq <= 0 || line.startsWith('#')) continue;
+          final key = line.substring(0, eq).trim();
+          if (!keys.contains(key)) continue;
+          final value = plain(
+            line.substring(eq + 1).split('\t#').first.split('##').first,
+          );
+          if (value.isNotEmpty) (result[key] ??= {})[locale] = value;
+        }
+      } on FileSystemException {
+        // 一个语言文件不可读时继续使用其它语言。
+      }
+    }
+  } on FileSystemException {
+    // 语言目录不可读时仍可按清单加载。
+  }
+  return result;
+}
+
 class Pack {
-  final String name, id, version, description;
+  final String id, version;
+  final PackText nameText, _description;
+  final Map<String, PackText> _subpacks;
   final Kind kind;
   final Source source;
   final String? path, icon;
-  final Map<String, String> dependencies, subpacks;
+  final Map<String, String> dependencies;
   final bool globalOnly, protected;
   Pack({
-    required this.name,
+    required String name,
+    Map<String, String> localizedNames = const {},
     required this.id,
     required this.version,
     required this.kind,
     required this.source,
     this.path,
-    this.description = '',
+    String description = '',
+    Map<String, String> localizedDescriptions = const {},
     this.icon,
     this.dependencies = const {},
-    this.subpacks = const {},
+    Map<String, String> subpacks = const {},
+    Map<String, Map<String, String>> localizedSubpacks = const {},
     this.globalOnly = false,
     this.protected = false,
-  });
+  }) : nameText = PackText(name, localizedNames),
+       _description = PackText(description, localizedDescriptions),
+       _subpacks = {
+         for (final sub in subpacks.entries)
+           sub.key: PackText(sub.value, localizedSubpacks[sub.key] ?? const {}),
+       };
+  Map<String, String>? _displayNames;
+  Map<String, String> get localizedNames =>
+      _displayNames ?? nameText.translations;
+  void useStoreTitles(Map<String, String>? titles) {
+    _displayNames = withStoreTitles(nameText.translations, titles);
+  }
+
+  String get name {
+    final value = localizedName(localizedNames, nameText.original);
+    return value.isEmpty && source == Source.unknown
+        ? tr("未知包  {0}", [id.substring(0, 8)])
+        : value;
+  }
+
+  String get description => _description.value;
+  Map<String, String> get subpacks => {
+    for (final entry in _subpacks.entries) entry.key: entry.value.value,
+  };
   String get key => '$id@$version';
   Ref get ref => Ref({'pack_id': id, 'version': versionParts(version)});
   bool get removable =>
       (source == Source.local && !protected) || source == Source.market;
   bool matches(Ref r) => r.id == id && r.version == version;
+  bool get usableInNewWorld =>
+      !globalOnly &&
+      (source == Source.local ||
+          source == Source.development ||
+          source == Source.market);
   static Pack read(String path, Kind? expected, Source source) {
     final m = readObject(p.join(path, 'manifest.json'), lenient: true);
     final h = m['header'] as Json;
@@ -187,43 +315,44 @@ class Pack {
     final r = types.contains('resources');
     if (b == r || types.contains('world_template')) {
       if (types.contains('skin_pack') || types.contains('skinpack')) {
-        throw Problem(tr('该附件是皮肤包，请在基岩版中管理皮肤。'));
+        throw Problem.localized('该附件是皮肤包，请在基岩版中管理皮肤。');
       }
       if (types.contains('world_template')) {
-        throw Problem(tr('该附件是世界模板，无法作为独立模组安装。'));
+        throw Problem.localized('该附件是世界模板，无法作为独立模组安装。');
       }
-      throw Problem(tr('清单未标明独立的行为包或资源包，已停止安装。'));
+      throw Problem.localized('清单未标明独立的行为包或资源包，已停止安装。');
     }
     final k = b ? Kind.behavior : Kind.resource;
-    if (expected != null && k != expected) throw Problem(tr('模组类型与所在目录不一致'));
-    final texts = <String, String>{};
-    for (final locale in ['en_US', 'zh_CN']) {
-      final file = File(p.join(path, 'texts', '$locale.lang'));
-      if (!file.existsSync() || file.lengthSync() > 4 * 1024 * 1024) continue;
-      for (final line
-          in utf8
-              .decode(file.readAsBytesSync(), allowMalformed: true)
-              .split('\n')) {
-        final eq = line.indexOf('=');
-        if (eq <= 0 || line.startsWith('#')) continue;
-        final value = plain(
-          line.substring(eq + 1).split('\t#').first.split('##').first,
-        );
-        if (value.isNotEmpty) texts[line.substring(0, eq).trim()] = value;
-      }
+    if (expected != null && k != expected) {
+      throw Problem.localized('模组类型与所在目录不一致');
     }
-    String local(dynamic s) => plain(texts[s] ?? s?.toString() ?? '');
-    var name = local(h['name']);
-    if (name.isEmpty || name == 'pack.name') name = p.basename(path);
+    final name = plain(h['name']?.toString() ?? '');
+    final description = plain(h['description']?.toString() ?? '');
+    final subpacks = <String, String>{
+      for (final sub in (m['subpacks'] ?? []) as List)
+        if (sub['folder_name'] is String)
+          sub['folder_name']: plain(
+            (sub['name'] ?? sub['folder_name']).toString(),
+          ),
+    };
+    final texts = readPackTexts(path, {name, description, ...subpacks.values});
+    // 已被语言文件引用的字段是翻译键，不能把键名显示给用户。
+    String literal(String key) => texts.containsKey(key) ? '' : key;
     final icon = p.join(path, 'pack_icon.png');
     return Pack(
-      name: name,
+      name: !texts.containsKey(name) && (name.isEmpty || name == 'pack.name')
+          ? p.basename(path)
+          : literal(name),
+      localizedNames: texts[name] ?? const {},
       id: id,
       version: version,
       kind: k,
       source: source,
       path: path,
-      description: local(h['description']),
+      description: description == 'pack.description'
+          ? ''
+          : literal(description),
+      localizedDescriptions: texts[description] ?? const {},
       icon:
           File(icon).existsSync() && File(icon).lengthSync() < 12 * 1024 * 1024
           ? icon
@@ -238,9 +367,11 @@ class Pack {
             parseId(d['uuid']): versionParts(d['version']).join('.'),
       },
       subpacks: {
-        for (final sub in (m['subpacks'] ?? []) as List)
-          if (sub['folder_name'] is String)
-            sub['folder_name']: local(sub['name'] ?? sub['folder_name']),
+        for (final sub in subpacks.entries) sub.key: literal(sub.value),
+      },
+      localizedSubpacks: {
+        for (final sub in subpacks.entries)
+          if (texts.containsKey(sub.value)) sub.key: texts[sub.value]!,
       },
     );
   }
@@ -248,20 +379,36 @@ class Pack {
 
 class Library {
   final List<Pack> packs;
-  final Map<String, String> names;
-  final List<String> warnings;
+  final Map<String, PackText> nameTexts;
+  Map<String, String> get names => {
+    for (final entry in nameTexts.entries) entry.key: entry.value.value,
+  };
+  final List<LocalizedText> warningTexts;
+  List<String> get warnings => [
+    for (final warning in warningTexts) warning.value,
+  ];
   // 同版本的共享包会优先展示，仍需保留当前世界内的副本信息。
   final Set<String> embeddedKeys;
   Library(
     this.packs,
-    this.names,
-    this.warnings, {
+    Map<String, String> names,
+    List<String> warnings, {
+    this.embeddedKeys = const {},
+  }) : nameTexts = {for (final e in names.entries) e.key: PackText(e.value)},
+       warningTexts = [
+         for (final warning in warnings) LocalizedText('{0}', [warning]),
+       ];
+  Library.withNames(
+    this.packs,
+    this.nameTexts,
+    this.warningTexts, {
     this.embeddedKeys = const {},
   });
   Pack lookup(Kind k, Ref ref) =>
       packs.where((x) => x.kind == k && x.matches(ref)).firstOrNull ??
       Pack(
-        name: names[ref.id] ?? tr("未知包 · {0}", [ref.id.substring(0, 8)]),
+        name: nameTexts[ref.id]?.original ?? '',
+        localizedNames: nameTexts[ref.id]?.translations ?? const {},
         id: ref.id,
         version: ref.version,
         kind: k,
@@ -322,9 +469,9 @@ class Library {
     return result.values.toList();
   }
 
-  // 在新世界中复用预设时，仅保留有独立文件且依赖完整的包。
+  // 普通世界只接受独立包。选用模板时额外允许它明确声明的包。
   // 调用者必须把剔除清单交给用户确认，原预设始终不变。
-  StackSet availableSubset(StackSet target) {
+  StackSet availableSubset(StackSet target, {StackSet? templateDefaults}) {
     final subset = target.copy();
     int size;
     do {
@@ -332,7 +479,11 @@ class Library {
       for (final k in Kind.values) {
         subset[k].removeWhere((r) {
           final x = lookup(k, r);
-          if (x.source == Source.unknown || x.globalOnly) return true;
+          final fromTemplate =
+              x.source == Source.template &&
+              !x.globalOnly &&
+              templateDefaults?.find(k, r.id)?.version == r.version;
+          if (!x.usableInNewWorld && !fromTemplate) return true;
           return x.dependencies.entries.any(
             (dep) => !subset.all.any(
               (other) => other.id == dep.key && other.version == dep.value,
@@ -355,6 +506,10 @@ class Library {
           }
           continue;
         }
+        if (pack.globalOnly &&
+            original?.find(k, ref.id)?.version != ref.version) {
+          result.add(tr("{0} 只能在游戏的全局资源中启用。", [pack.name]));
+        }
         for (final entry in pack.dependencies.entries) {
           if (!current.all.any(
             (r) => r.id == entry.key && r.version == entry.value,
@@ -376,7 +531,9 @@ class Library {
 
 String readSmall(String file, {int limit = 8 * 1024 * 1024}) {
   final f = File(file);
-  if (f.lengthSync() > limit) throw Problem(tr("文件过大：{0}", [p.basename(file)]));
+  if (f.lengthSync() > limit) {
+    throw Problem.localized("文件过大：{0}", [p.basename(file)]);
+  }
   return f.readAsStringSync();
 }
 
