@@ -10,7 +10,9 @@ Manage Minecraft Bedrock add-ons on Windows. Enable resource and behavior packs 
 
 1. Close Minecraft. Extract the entire `-win-x64.zip` archive and run `BlockDock.exe`.
 2. Select a world. Drop a `.mcaddon`, `.mcpack` or `.zip` file into the mod library, then enable the mod.
-3. Set the load order under **Resources** and **Behavior**. Back up your world, then click **Apply to world**.
+3. Set the load order under **Resources** and **Behavior**. Back up your world, then click **Apply to world**. To reuse this setup, click **Save preset**.
+4. Click **New world**, enter a name, choose a preset under **Mod presets**, then click **Create world**.
+5. Open **Account & Store** and sign in with Microsoft. In **My Library**, find a purchased add-on and click **Install**. If you see **Options** instead, open it for download instructions.
 
 On first launch, BlockDock selects a language based on your Windows settings. Use the menu at the bottom left to change it. Pack and Marketplace names follow your selection when translations are available.
 
