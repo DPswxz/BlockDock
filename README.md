@@ -1,4 +1,4 @@
-# BlockDock
+# BlockDock  Bedrock Marketplace Pack Manager
 
 **English** &emsp; [简体中文](README.zh-CN.md) &emsp; [Download for Windows x64](https://github.com/DPswxz/BlockDock/releases/latest)
 

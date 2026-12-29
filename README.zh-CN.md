@@ -1,4 +1,4 @@
-# 方块仓  BlockDock
+# 方块仓  BlockDock  基岩版市场包管理器
 
 [English](README.md) &emsp; **简体中文** &emsp; [下载 Windows x64 版](https://github.com/DPswxz/BlockDock/releases/latest)
 
