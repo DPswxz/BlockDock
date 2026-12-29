@@ -203,6 +203,37 @@ int main() {
     check(detail::renewInventory(invalidGrant,"fixture3",marketConfig,{}).error()=="reauth");
     check(detail::renewInventory(invalidGrant,"",marketConfig,{}).error()=="arguments");
     std::string exampleName;
+    // 不访问真实账户。优先读取现有授权中的玩家代号，不能误用微软账户姓名或另一服务的令牌。
+    auto nickname = [&](const std::string& direct, const std::string& xbox,
+                        unsigned profileStatus, unsigned expectedCalls, const std::string& expected) {
+        unsigned count=0;
+        exampleName="previous";
+        const auto granted=detail::inventoryAuthorization([&](const detail::Request& req,std::stop_token) -> detail::Response {
+            switch (++count) {
+              case 1: return {200,R"({"Token":"user"})"};
+              case 2: return {200,direct};
+              case 3:
+                check(req.url=="https://xsts.auth.xboxlive.com/xsts/authorize");
+                check(detail::Json::parse(req.body).at("RelyingParty")=="http://xboxlive.com");
+                return {xbox.empty() ? 403u : 200u,xbox};
+              case 4:
+                check(req.url=="https://profile.xboxlive.com/users/me/profile/settings?settings=Gamertag");
+                check(req.body.empty() && req.headers.at(1).second=="XBL3.0 x=xboxHash;xboxGrant");
+                return {profileStatus,R"({"profileUsers":[{"settings":[{"id":"GameDisplayName","value":"private"},{"id":"Gamertag","value":"Bedrock89"}]}]})"};
+              default: throw std::runtime_error("unexpected");
+            }
+        }, "test", exampleName, {});
+        check(granted && *granted=="XBL3.0 x=storeHash;storeGrant");
+        check(count==expectedCalls && exampleName==expected);
+    };
+    const std::string noTag=R"({"Token":"storeGrant","DisplayClaims":{"xui":[{"uhs":"storeHash","xid":"12345","name":"private"}]}})";
+    const std::string profileGrant=R"({"Token":"xboxGrant","DisplayClaims":{"xui":[{"uhs":"xboxHash"}]}})";
+    nickname(R"({"Token":"storeGrant","DisplayClaims":{"xui":[{"uhs":"storeHash","gtg":"Mine42","gt":"classic"}]}})", "", 0, 2, "Mine42");
+    nickname(noTag,R"({"Token":"xboxGrant","DisplayClaims":{"xui":[{"uhs":"xboxHash","gtg":"岩石#1234"}]}})",0,3,"岩石#1234");
+    nickname(noTag,profileGrant,200,4,"Bedrock89");
+    nickname(noTag,profileGrant,503,4,"");
+    nickname(noTag,"",0,3,"");
+
     auto rejected = [&](unsigned failAt, std::string body) {
         unsigned step = 0;
         return detail::inventoryAuthorization([&](const detail::Request&, std::stop_token) -> detail::Response {

@@ -269,48 +269,6 @@ extension _Views on _HomeState {
               selectLanguage,
             ),
           ),
-          gap(9),
-          Container(
-            padding: const EdgeInsets.only(
-              left: 11,
-              right: 4,
-              top: 5,
-              bottom: 5,
-            ),
-            decoration: box(bg, radius: 9),
-            child: Row(
-              children: [
-                Container(
-                  width: 7,
-                  height: 7,
-                  decoration: box(
-                    layout == null || playing ? peach : accent,
-                    radius: 5,
-                  ),
-                ),
-                gap(8),
-                Expanded(
-                  child: txt(
-                    layout == null
-                        ? tr('未连接')
-                        : playing
-                        ? tr('游戏运行中')
-                        : tr("{0} · 已连接", [layout!.title]),
-                    12,
-                    muted,
-                    med,
-                  ),
-                ),
-                square(
-                  Icons.refresh_rounded,
-                  tr('重新扫描游戏文件'),
-                  reload,
-                  iconSize: 16,
-                  size: 27,
-                ),
-              ],
-            ),
-          ),
         ],
       ),
     );

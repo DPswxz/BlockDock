@@ -244,12 +244,22 @@ class Bridge {
       }
       return;
     }
-    name_=result->displayName.empty() ? "Xbox 玩家" : result->displayName;
+    // 续期偶发未返回昵称时，只沿用当前登录记录中的名称。主动登录前已清空旧记录。
+    name_=std::move(result->displayName);
+    const bool sameAccount = cacheScope_.empty() || cacheScope_ == result->cacheScope;
+    if (name_.empty() && renew && sameAccount && account_.cache.is_object())
+      name_=account_.cache.value("name",std::string{});
+    if (name_.empty()) name_="Xbox 玩家";
     if (cacheScope_ != result->cacheScope || result->cacheScope.empty()) live_.reset();
     cacheScope_=std::move(result->cacheScope);
     session_=std::move(result->session);
-    // 自动登录和定时续期只维护登录态，不读取或覆盖已有商品清单。
+    // 单独更新密文中的游戏昵称，保留商品清单和上次同步时间。
     if (sessionOnly) {
+      if (sameAccount && remember_ && account_.cache.is_object() &&
+          name_!="Xbox 玩家" && account_.cache.value("name",std::string{})!=name_) {
+        account_.cache["name"]=name_;
+        Persist();
+      }
       Publish(stop,{{"phase","ready"},{"name",name_}});
       return;
     }

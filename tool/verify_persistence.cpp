@@ -23,7 +23,7 @@ sdk::Result<sdk::InventoryLogin> RenewTest(const std::string& token,const sdk::C
   if (offline) return std::unexpected("transport");
   check(token==(renewCount==0 ? fakeToken : fakeToken+std::to_string(renewCount)));
   cfg.onRenewal(fakeToken+std::to_string(++renewCount),1800);
-  return sdk::InventoryLogin{"测试账号",{},std::string(64,'a')};
+  return sdk::InventoryLogin{renewCount==1 ? "游戏昵称" : "",{},std::string(64,'a')};
 }
 sdk::Result<sdk::Inventory> InventoryTest(const sdk::Session&,std::stop_token,const sdk::Inventory* previous) {
   if (previous) {
@@ -84,12 +84,15 @@ void Tests(const std::filesystem::path& root) {
     check(saved.at("purchases").at(0).at("packIdentity").at(0).at("version")=="1.0.22");
     auto fresh=Run(second,"renewSession");
     check(fresh.at("phase")=="ready" && vault.Read(profile)->refresh==fakeToken+"1");
+    check(fresh.at("name")=="游戏昵称" && vault.Read(profile)->cache.at("name")=="游戏昵称");
+    check(vault.Read(profile)->cache.at("cachedAt")==saved.at("cachedAt"));
     check(!fresh.contains("purchases") && inventoryCount==1);
     check(Run(second,"check").at("phase")=="done" && inventoryCount==2);
     check(Run(second,"check").at("phase")=="unchanged" && inventoryCount==2);
     check(Run(second,"sync").at("phase")=="done" && inventoryCount==3);
     unauthorized=true;
     check(Run(second,"sync").at("phase")=="done" && renewCount==2);
+    check(vault.Read(profile)->cache.at("name")=="游戏昵称");
     check(vault.Read(profile)->refresh==fakeToken+"2");
     offline=true;
     check(Run(second,"renew").at("stage")=="renewal");

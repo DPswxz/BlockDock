@@ -267,7 +267,9 @@ void main() {
     await waitFor('本机双包');
     await openLibrary();
     expect(heads, unorderedEquals(['/one.zip', '/two.zip']));
-    expect(find.text('9.00 MB'), findsOneWidget);
+    expect(find.text('我的库 2'), findsOneWidget);
+    expect(find.text('9.00 MB'), findsNothing);
+    expect(find.byTooltip(RegExp(r'^9\.00 MB\n')), findsOneWidget);
     expect(find.text('2.00 MB'), findsOneWidget);
     expect(find.text('7.00 MB'), findsOneWidget);
     expect(find.textContaining(RegExp(r'\d+ 个包$')), findsNothing);
@@ -310,7 +312,9 @@ void main() {
     final query = find.byType(TextField);
     await tester.enterText(query, 'B 未下载');
     await tester.pumpAndSettle();
-    expect(find.text('7.00 MB'), findsNWidgets(2));
+    expect(find.text('7.00 MB'), findsOneWidget);
+    expect(find.byTooltip(RegExp(r'^7\.00 MB\n')), findsOneWidget);
+    expect(find.text('我的库 2'), findsOneWidget);
     expect(find.text('A 本机'), findsNothing);
     await tester.enterText(query, '');
     tester.view.physicalSize = const Size(1280, 820);
@@ -318,7 +322,9 @@ void main() {
     await hide('B 未下载');
     expect(Preferences.load(prefs.home).hidden, contains(third));
     expect(find.text('B 未下载'), findsNothing);
-    expect(find.text('2.00 MB'), findsNWidgets(2));
+    expect(find.text('2.00 MB'), findsOneWidget);
+    expect(find.byTooltip(RegExp(r'^2\.00 MB\n')), findsOneWidget);
+    expect(find.text('我的库 1'), findsOneWidget);
     await press(find.byTooltip('查看已隐藏的模组'));
     expect(find.text('B 未下载'), findsOneWidget);
     await press(find.byTooltip('返回我的库'));
@@ -362,7 +368,9 @@ void main() {
     expect(syncs, 1);
     await openLibrary();
     expect(syncs, 1);
-    expect(find.text('9.00 MB'), findsOneWidget);
+    expect(find.text('我的库 2'), findsOneWidget);
+    expect(find.text('9.00 MB'), findsNothing);
+    expect(find.byTooltip(RegExp(r'^9\.00 MB\n')), findsOneWidget);
     expect(heads, hasLength(2));
     expect(downloads, 0);
     expect(World.read(path).config.length, 0);

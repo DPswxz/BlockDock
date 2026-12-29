@@ -150,14 +150,6 @@ extension _Actions on _HomeState {
     });
   }
 
-  Future<void> reload() async {
-    if (!await discard()) return;
-    await work(tr('重新扫描游戏文件'), () async {
-      await refresh();
-      flash(tr('已刷新世界和模组库'));
-    });
-  }
-
   Future<void> switchRoot(Layout choice) async {
     if (!await discard()) return;
     await work(tr('正在切换游戏目录'), () async {

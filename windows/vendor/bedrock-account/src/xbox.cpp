@@ -206,6 +206,63 @@ namespace bedrock::account::detail {
             if (!result.is_object()) return std::unexpected(stage + " protocol");
             return result;
         }
+
+        // 只接受游戏昵称。不得把账户姓名、邮箱、XUID 或授权信息作为昵称。
+        std::string readGamertag(const Json& value) {
+            if (!value.is_string()) return {};
+            const auto& text = value.get_ref<const std::string&>();
+            if (text.empty() || text.size() > 128 || text.find('@') != std::string::npos ||
+                text.find_first_not_of(' ') == std::string::npos) return {};
+            for (const unsigned char ch : text) {
+                if (ch < 0x20 || ch == 0x7f) return {};
+            }
+            return text;
+        }
+
+        std::string claimGamertag(const Json& result) {
+            const Json::json_pointer path("/DisplayClaims/xui/0");
+            if (!result.contains(path)) return {};
+            const auto& claims = result.at(path);
+            for (const auto* key : {"gtg", "gt"}) {
+                if (const auto it = claims.find(key); it != claims.end()) {
+                    auto name = readGamertag(*it);
+                    if (!name.empty()) return name;
+                }
+            }
+            return {};
+        }
+
+        // 商城的 XSTS 可能省略玩家代号。只在缺失时使用同一次登录的 Xbox 资料授权。
+        // 商城令牌不会发给资料接口，昵称请求失败也不能中断登录或同步。
+        std::string xboxGamertag(const Transport& send, const std::string& token, std::stop_token stop) {
+            if (stop.stop_requested()) return {};
+            try {
+                const auto xbox = inventoryXboxPost(send, "https://xsts.auth.xboxlive.com/xsts/authorize",
+                    {{"RelyingParty", "http://xboxlive.com"}, {"TokenType", "JWT"},
+                     {"Properties", {{"SandboxId", "RETAIL"}, {"UserTokens", Json::array({token})}}}},
+                    "Xbox profile", stop);
+                if (!xbox || stop.stop_requested()) return {};
+                auto name = claimGamertag(*xbox);
+                if (!name.empty()) return name;
+                const auto authorization = authorizationHeader(*xbox);
+                if (!authorization) return {};
+                const auto response = send({
+                    "https://profile.xboxlive.com/users/me/profile/settings?settings=Gamertag", {},
+                    {{"Accept","application/json"}, {"Authorization", *authorization},
+                     {"x-xbl-contract-version","2"}}, "application/json"}, stop);
+                if (stop.stop_requested() || response.status != 200) return {};
+                const auto profile = Json::parse(response.body, nullptr, false);
+                const Json::json_pointer settings("/profileUsers/0/settings");
+                if (!profile.contains(settings) || !profile.at(settings).is_array()) return {};
+                for (const auto& setting : profile.at(settings)) {
+                    if (setting.contains("id") && setting.at("id") == "Gamertag" && setting.contains("value"))
+                        return readGamertag(setting.at("value"));
+                }
+            } catch (const std::exception&) {
+                // 昵称是可选信息。
+            }
+            return {};
+        }
     }
 
     // Microsoft Entra 个人账号授权后，按 Xbox 公布的用户认证和 XSTS 流程请求商城所需的票据。
@@ -230,9 +287,9 @@ namespace bedrock::account::detail {
             if (!grant) return std::unexpected(grant.error());
             auto auth = authorizationHeader(*grant);
             if (!auth) return std::unexpected(stage + " protocol");
-            const auto& claims = grant->at("DisplayClaims").at("xui").at(0);
-            if (claims.contains("gt") && claims.at("gt").is_string())
-                displayName = claims.at("gt").get<std::string>();
+            displayName = claimGamertag(*grant);
+            if (displayName.empty()) displayName = claimGamertag(*user);
+            if (displayName.empty()) displayName = xboxGamertag(send, token, stop);
             return auth;
         } catch (const Json::exception&) {
             return std::unexpected(stage + " protocol");

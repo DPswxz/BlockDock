@@ -211,6 +211,11 @@ extension _Account on _HomeState {
 
   Widget accountBanner(bool narrow) {
     final spacing = narrow ? 6.0 : 9.0;
+    final signedIn = market.connected || market.hasList;
+    final player = [
+      tr('Xbox 玩家'),
+      if (market.name.isNotEmpty && market.name != 'Xbox 玩家') market.name,
+    ].join('  ·  ');
     return ClipRRect(
       borderRadius: round(14),
       child: CustomPaint(
@@ -241,8 +246,8 @@ extension _Account on _HomeState {
               ),
               gap(6),
               txt(
-                market.hasList || market.connected
-                    ? '${market.name == 'Xbox 玩家' ? tr(market.name) : market.name}  ·  ${market.showingCache ? tr("缓存") : tr("最近同步")}  ${market.updated == null ? tr("尚未同步") : stamp(market.updated!)}${market.renewable && market.saved ? tr("  ·  自动登录已开启") : ""}'
+                signedIn
+                    ? '$player  ·  ${market.showingCache ? tr("缓存") : tr("最近同步")}  ${market.updated == null ? tr("尚未同步") : stamp(market.updated!)}${market.renewable && market.saved ? tr("  ·  自动登录已开启") : ""}'
                     : market.loading
                     ? tr('正在连接微软账户，请在「我的库」查看进度。')
                     : tr('登录后查看我的库，按包 ID 匹配本机文件。'),
@@ -253,24 +258,31 @@ extension _Account on _HomeState {
               Row(
                 children: [
                   action(
-                    market.connected || market.hasList
-                        ? tr('我的库')
-                        : market.loading
-                        ? tr('查看登录进度')
-                        : tr('登录微软账号'),
-                    market.connected
-                        ? Icons.cloud_outlined
-                        : Icons.login_rounded,
-                    () {
-                      selectShelf(_ShelfTab.library);
-                      if (!market.loading &&
-                          !market.connected &&
-                          !market.hasList) {
-                        configureMarket();
-                      }
-                    },
-                    primary: true,
+                    tr('刷新'),
+                    Icons.sync_rounded,
+                    () => refreshShelf(report: true),
+                    loading: market.loading && market.hasList,
+                    primary: signedIn && !market.reauthorize,
+                    tip: tr('刷新本机文件、同步库并检查更新'),
                   ),
+                  if (!signedIn || market.reauthorize) ...[
+                    gap(spacing),
+                    Flexible(
+                      child: action(
+                        market.loading
+                            ? tr('查看登录进度')
+                            : market.reauthorize
+                            ? tr('重新登录')
+                            : tr('登录微软账号'),
+                        Icons.login_rounded,
+                        () {
+                          selectShelf(_ShelfTab.library);
+                          if (!market.loading) configureMarket();
+                        },
+                        primary: true,
+                      ),
+                    ),
+                  ],
                   gap(spacing),
                   Flexible(
                     child: action(
@@ -372,14 +384,14 @@ extension _Account on _HomeState {
               .toList()
         : <HiddenEntry>[];
     _accountOrder.sort(hiddenRows, _hiddenBytes);
-    final matches = all
-        .where((row) => !row.hidden(visibility.hidden) && row.matches(q))
-        .toList();
+    final visible = all.where((row) => !row.hidden(visibility.hidden)).toList();
+    // 与「已安装」一样，页签统计默认列表，搜索与临时筛选不改变总数。
+    final libraryCount = visible.where(AccountFilter.mods.accepts).length;
+    final matches = visible.where((row) => row.matches(q)).toList();
     final updates = matches.where(AccountFilter.updates.accepts).length;
     final rows = matches.where(offerFilter.accepts).toList();
     final amounts = {for (final row in rows) row: _capacity(row)};
     _accountOrder.sort(rows, (row) => amounts[row]?.bytes);
-    final groupSize = _accountHidden ? hiddenRows.length : rows.length;
     final selected = installed
         .where(
           (m) =>
@@ -408,129 +420,21 @@ extension _Account on _HomeState {
             child: Column(
               children: [
                 Padding(
-                  padding: EdgeInsets.fromLTRB(pad, narrow ? 10 : 15, pad, 11),
+                  padding: EdgeInsets.fromLTRB(pad, narrow ? 10 : 15, pad, 0),
                   child: Row(
                     children: [
-                      Expanded(
-                        child: Row(
-                          children: [
-                            Flexible(
-                              flex: 3,
-                              child: fitLabel(
-                                Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    txt(
-                                      _accountHidden
-                                          ? tr('已隐藏')
-                                          : inLibrary
-                                          ? tr('商城内容')
-                                          : tr('模组'),
-                                      16,
-                                      ink,
-                                      bold,
-                                    ),
-                                    gap(10),
-                                    if (_accountHidden)
-                                      badge(tr("{0} 项", [groupSize]), diamond)
-                                    else if (!inLibrary)
-                                      badge(sum, diamond)
-                                    else if (market.showingCache)
-                                      badge(
-                                        tr("缓存 · {0} 项", [groupSize]),
-                                        peach,
-                                      )
-                                    else if (market.connected)
-                                      badge(tr("{0} 项", [groupSize]), diamond)
-                                    else
-                                      badge(
-                                        market.loading ? tr('连接中') : tr('未连接'),
-                                        peach,
-                                      ),
-                                    if (_accountHidden ||
-                                        (inLibrary && market.hasList)) ...[
-                                      gap(7),
-                                      hint(
-                                        tr(
-                                          '当前列表合计。已安装按本机占用，未安装按整套下载量。≥ 表示只统计了已知大小。',
-                                        ),
-                                        txt(sum, 12, diamond, bold),
-                                      ),
-                                    ],
-                                  ],
-                                ),
-                              ),
-                            ),
-                            gap(8),
-                            Flexible(
-                              flex: 2,
-                              child: hint(
-                                layout?.account ?? tr('尚未关联本机游戏目录'),
-                                txt(
-                                  layout == null
-                                      ? tr('未选择游戏目录')
-                                      : tr("{0}  ·  {1} 个世界", [
-                                          layout!.title,
-                                          worlds.length,
-                                        ]),
-                                  12,
-                                  muted,
-                                ),
-                              ),
-                            ),
+                      hint(
+                        '$sum\n${tr('当前列表合计。已安装按本机占用，未安装按整套下载量。≥ 表示只统计了已知大小。')}',
+                        tabs(
+                          [
+                            market.hasList
+                                ? tr('我的库 {0}', [libraryCount])
+                                : tr('我的库'),
+                            tr("已安装 {0}", [installed.length]),
                           ],
+                          shelfTab.index,
+                          (i) => selectShelf(_ShelfTab.values[i]),
                         ),
-                      ),
-                      if (errors.isNotEmpty)
-                        square(
-                          Icons.warning_amber_rounded,
-                          tr('读取提示'),
-                          () => message(tr('读取提示'), errors.join('\n')),
-                          color: peach,
-                        ),
-                      action(
-                        tr('刷新'),
-                        Icons.sync_rounded,
-                        () => refreshShelf(report: true),
-                        loading: market.loading && market.hasList,
-                        quiet: true,
-                        height: 33,
-                        tip: tr('刷新本机文件、同步库并检查更新'),
-                      ),
-                      gap(4),
-                      action(
-                        tr('切换目录'),
-                        Icons.folder_open_outlined,
-                        settings,
-                        quiet: true,
-                        height: 33,
-                      ),
-                      if (inLibrary &&
-                          market.hasList &&
-                          market.reauthorize) ...[
-                        gap(4),
-                        action(
-                          tr('重新登录'),
-                          Icons.login_rounded,
-                          configureMarket,
-                          height: 33,
-                          primary: true,
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-                Padding(
-                  padding: EdgeInsets.symmetric(horizontal: pad),
-                  child: Row(
-                    children: [
-                      tabs(
-                        [
-                          tr('我的库'),
-                          tr("已安装 {0}", [installed.length]),
-                        ],
-                        shelfTab.index,
-                        (i) => selectShelf(_ShelfTab.values[i]),
                       ),
                       gap(12),
                       Expanded(
@@ -565,6 +469,13 @@ extension _Account on _HomeState {
                           ),
                         ),
                       ),
+                      if (errors.isNotEmpty)
+                        square(
+                          Icons.warning_amber_rounded,
+                          tr('读取提示'),
+                          () => message(tr('读取提示'), errors.join('\n')),
+                          color: peach,
+                        ),
                       if (!inLibrary ||
                           market.hasList ||
                           nHidden > 0 ||

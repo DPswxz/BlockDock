@@ -57,6 +57,10 @@ void main() {
     for (final size in [const Size(880, 540), const Size(1360, 870)]) {
       tester.view.physicalSize = size;
       await tester.pumpAndSettle();
+      expect(find.textContaining('· 已连接'), findsNothing);
+      expect(find.byTooltip('重新扫描游戏文件'), findsNothing);
+      expect(find.text('游戏目录').hitTestable(), findsOneWidget);
+      expect(find.byTooltip('界面语言').hitTestable(), findsOneWidget);
       final resourceCount = tester.getRect(find.text('0 资源包'));
       final behaviorCount = tester.getRect(find.text('0 行为包'));
       expect(resourceCount.right, lessThan(behaviorCount.left));
@@ -206,7 +210,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 580));
     await tester.pumpAndSettle();
     expect(find.text('模拟云端附加包'), findsOneWidget);
-    expect(find.text('我的库'), findsNWidgets(2));
+    expect(find.text('我的库 1'), findsOneWidget);
     expect(find.text('库'), findsNothing);
     expect(find.textContaining('权益'), findsNothing);
     expect(find.text('全部'), findsNothing);
@@ -229,7 +233,7 @@ void main() {
     expect(find.text('版本缺失模组'), findsNothing);
     await tap('其它');
     await tap('已安装 2');
-    await tester.tap(find.text('我的库').last);
+    await tester.tap(find.text('我的库 1'));
     await waitForShelf();
     expect(
       calls.where((c) => c.method == 'marketplace' && c.arguments[0] == 'sync'),

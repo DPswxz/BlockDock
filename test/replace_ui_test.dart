@@ -235,7 +235,7 @@ void main() {
     expect(find.text('账户官网'), findsNothing);
     Finder button(String text) =>
         find.ancestor(of: find.text(text), matching: find.byType(Tap)).first;
-    void checkPair(String left, String right) {
+    void checkPair(String left, String right, {bool sameFill = true}) {
       final first = button(left);
       final second = button(right);
       final a = tester.getRect(first);
@@ -244,19 +244,22 @@ void main() {
       expect(b.left - a.right, lessThanOrEqualTo(10));
       expect(a.top, closeTo(b.top, 0.1));
       expect(a.height, b.height);
-      expect(tester.widget<Tap>(first).fill, tester.widget<Tap>(second).fill);
+      if (sameFill) {
+        expect(tester.widget<Tap>(first).fill, tester.widget<Tap>(second).fill);
+      }
       expect(
         tester.widget<Tap>(first).padding,
         tester.widget<Tap>(second).padding,
       );
     }
 
-    checkPair('刷新', '切换目录');
+    expect(find.text('切换目录'), findsNothing);
+    expect(find.text('商城内容'), findsNothing);
+    expect(find.text('我的库'), findsNothing);
+    expect(find.text('我的库 3'), findsOneWidget);
+    expect(find.textContaining('Xbox 玩家  ·  模拟账户'), findsOneWidget);
+    checkPair('刷新', '浏览商城', sameFill: false);
     checkPair('浏览商城', '退出登录');
-    expect(
-      tester.getCenter(button('刷新')).dy,
-      greaterThan(tester.getCenter(button('浏览商城')).dy),
-    );
     expect(find.text('本机详情'), findsNWidgets(2));
     for (final badge in ['外部已装', '商城已装', '本机未找到', '检查更新', '更新', '下载方式']) {
       expect(find.text(badge), findsNothing);
@@ -319,7 +322,7 @@ void main() {
       layout.scan(null, includeStore: false).packs.map((p) => p.version),
       everyElement('1.0.3'),
     );
-    // 两个入口都只切换当前页面，不扫描本机文件，也不重新同步。
+    // 页签切换不扫描本机文件，也不重新同步。
     Future<void> showLibrary(Finder entry, int expectedSyncs) async {
       await tester.tap(entry);
       await tester.pump();
@@ -328,15 +331,16 @@ void main() {
       expect(syncs, expectedSyncs);
     }
 
-    final entries = find.text('我的库');
+    final entries = find.textContaining(RegExp(r'^我的库 \d+$'));
+    expect(entries, findsOneWidget);
     await tap('已安装 3');
     checkPair('浏览商城', '退出登录');
-    checkPair('刷新', '切换目录');
+    checkPair('刷新', '浏览商城', sameFill: false);
     purchased = true;
-    await showLibrary(entries.last, 3);
+    await showLibrary(entries, 3);
     expect(find.text('更新'), findsOneWidget);
     await tap('已安装 3');
-    await showLibrary(entries.first, 3);
+    await showLibrary(entries, 3);
     expect(find.text('更新'), findsOneWidget);
     expect(find.text('更多生物群系 · Biomes O’ Plenty'), findsNothing);
 
@@ -358,11 +362,10 @@ void main() {
       await tester.pump();
       expect(find.text('更多生物群系 · Biomes O’ Plenty'), findsOneWidget);
     }
-    for (final entry in [entries.first, entries.last]) {
-      await showLibrary(entry, 4);
-      expect(find.text("Biomes O' Plenty"), findsOneWidget);
-      expect(find.text('更新'), findsNothing);
-    }
+    expect(find.text('我的库 4'), findsOneWidget);
+    await showLibrary(entries, 4);
+    expect(find.text("Biomes O' Plenty"), findsOneWidget);
+    expect(find.text('更新'), findsNothing);
     await tester.enterText(search, '');
     await tester.pump();
     expect(find.text('更新'), findsOneWidget);
@@ -392,8 +395,7 @@ void main() {
     expect(syncs, 4);
     await checkUpdates();
     expect(syncs, 5);
-    await showLibrary(entries.first, 5);
-    await showLibrary(entries.last, 5);
+    await showLibrary(entries, 5);
     expect(find.textContaining('离线测试'), findsOneWidget);
     expect(find.text('更多生物群系 · Biomes O’ Plenty'), findsOneWidget);
     offline = false;
@@ -401,7 +403,7 @@ void main() {
     expect(syncs, 6);
     expect(find.textContaining('离线测试'), findsNothing);
     expect(
-      tester.getRect(find.text('我的库').last).right,
+      tester.getRect(find.text('我的库 4')).right,
       lessThan(tester.getRect(find.text('已安装 3')).left),
     );
     await tap('已安装 3');

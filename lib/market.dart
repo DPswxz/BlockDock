@@ -970,6 +970,7 @@ class MarketSession extends ChangeNotifier {
       }
       if (_renewingSession && next == 'ready') {
         _renewingSession = false;
+        final previousName = name;
         final requested = _syncRequested || _compareRequested;
         final compare = !_syncRequested;
         _syncRequested = _compareRequested = false;
@@ -989,7 +990,7 @@ class MarketSession extends ChangeNotifier {
           await refresh(compare: compare);
           return;
         }
-        if (phase != 'done') notifyListeners();
+        if (phase != 'done' || name != previousName) notifyListeners();
         return;
       }
       if (_checking && next == 'unchanged') {

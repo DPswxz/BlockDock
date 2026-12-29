@@ -299,14 +299,14 @@ void main() {
     await tap('简体中文');
     await tap('日本語');
     await tester.pumpAndSettle();
-    expect(find.text('マイライブラリ'), findsNWidgets(2));
+    expect(find.text('マイライブラリ 41'), findsOneWidget);
     expect(find.text('再読み込み').hitTestable(), findsOneWidget);
     expect(find.text('ログアウト').hitTestable(), findsOneWidget);
     expect(tester.takeException(), isNull);
     await tap('日本語');
     await tap('English');
     await tester.pumpAndSettle();
-    expect(find.text('My Library'), findsNWidgets(2));
+    expect(find.text('My Library 41'), findsOneWidget);
     expect(find.text('Refresh').hitTestable(), findsOneWidget);
     expect(find.text('Sign out').hitTestable(), findsOneWidget);
     expect(tester.takeException(), isNull);

@@ -411,7 +411,8 @@ extension _CloudView on _HomeState {
                     diamond,
                   ),
                 )
-              else if (offerFilter == AccountFilter.updates)
+              else if (offerFilter == AccountFilter.updates ||
+                  (offerFilter == AccountFilter.mods && q.isEmpty))
                 const Spacer()
               else
                 Expanded(child: txt(tr("{0} 项", [rows.length]), 12, muted)),

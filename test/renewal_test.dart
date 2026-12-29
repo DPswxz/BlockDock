@@ -203,6 +203,7 @@ void main() {
         if (op == 'state') {
           return {
             'phase': 'ready',
+            'name': 'Bedrock42',
             'saved': true,
             'renewable': true,
             'renewIn': 120,
@@ -231,10 +232,14 @@ void main() {
     await market.attach(scope);
     expect(calls, ['attach', 'renewSession', 'state', 'sync']);
     final before = market.offers;
+    var changes = 0;
+    market.addListener(() => changes++);
     await tester.pump(const Duration(seconds: 120));
     expect(calls.last, 'renewSession');
     await tester.pump(const Duration(milliseconds: 560));
     expect(market.offers, same(before));
+    expect(market.name, 'Bedrock42');
+    expect(changes, 1);
     expect(market.canDownload(before.single), isTrue);
     await market.logout();
     await tester.pump(const Duration(hours: 5));
