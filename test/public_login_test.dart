@@ -26,6 +26,8 @@ void main() {
         ..save();
       final override = File(p.join(prefs.home, 'public-client-id.txt'));
       if (mode == '临时登录') override.writeAsStringSync(rp);
+      tester.platformDispatcher.localeTestValue = const Locale('zh', 'CN');
+      addTearDown(tester.platformDispatcher.clearLocaleTestValue);
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(1240, 780);
       addTearDown(tester.view.resetPhysicalSize);

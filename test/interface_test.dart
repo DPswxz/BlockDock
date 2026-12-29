@@ -42,6 +42,8 @@ void main() {
       ..account = root
       ..world = path
       ..save();
+    tester.platformDispatcher.localeTestValue = const Locale('zh', 'CN');
+    addTearDown(tester.platformDispatcher.clearLocaleTestValue);
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(1360, 870);
     addTearDown(tester.view.resetPhysicalSize);
@@ -378,6 +380,8 @@ void main() {
       ..account = root
       ..world = path
       ..save();
+    tester.platformDispatcher.localeTestValue = const Locale('zh', 'CN');
+    addTearDown(tester.platformDispatcher.clearLocaleTestValue);
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(1360, 870);
     addTearDown(tester.view.resetPhysicalSize);

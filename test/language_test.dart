@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:bedrock_manager/main.dart';
 import 'package:bedrock_manager/model.dart';
 import 'package:bedrock_manager/storage.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:material_ui/material_ui.dart';
@@ -31,6 +32,83 @@ void main() {
       contains('Too many requests'),
     );
   });
+
+  for (final (system, expected) in const [
+    (Locale('zh', 'CN'), 'zh'),
+    (
+      Locale.fromSubtags(
+        languageCode: 'zh',
+        scriptCode: 'Hant',
+        countryCode: 'TW',
+      ),
+      'zh',
+    ),
+    (Locale('ja', 'JP'), 'ja'),
+    (Locale('en', 'GB'), 'en'),
+    (Locale('fr', 'FR'), 'en'),
+  ]) {
+    testWidgets('首次启动按 $system 设置界面和标题，之后保留 $expected', (tester) async {
+      final dir = Directory.systemTemp.createTempSync('bd-language-');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      addTearDown(tester.platformDispatcher.clearLocaleTestValue);
+      addTearDown(() => appLanguage = 'zh');
+      tester.view.physicalSize = const Size(1240, 780);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final root = p.join(dir.path, 'com.mojang');
+      final world = p.join(root, 'minecraftWorlds', 'test');
+      Directory(world).createSync(recursive: true);
+      File(p.join(world, 'level.dat')).writeAsStringSync('fixture');
+      File(p.join(world, 'levelname.txt')).writeAsStringSync('Fixture World');
+      final prefs = Preferences(p.join(dir.path, 'data'))
+        ..account = root
+        ..world = world
+        ..save();
+      final language = p.join(prefs.home, 'language.json');
+      final titles = <String>[];
+      const channel = MethodChannel('blockdock/windows');
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'language') titles.add(call.arguments as String);
+        return null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+      Future<void> boot(Locale locale) async {
+        tester.platformDispatcher.localeTestValue = locale;
+        await tester.pumpWidget(BlockDock(dataHome: prefs.home));
+        for (
+          var i = 0;
+          i < 100 && find.text('Fixture World').evaluate().isEmpty;
+          i++
+        ) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 45)),
+          );
+          await tester.pump(const Duration(milliseconds: 65));
+        }
+        await tester.pumpAndSettle();
+        expect(find.text('Fixture World'), findsWidgets);
+        expect(readObject(language)['language'], expected);
+        expect(appLanguage, expected);
+        expect(titles.last, expected);
+        expect(
+          tester
+              .widget<MaterialApp>(find.byType(MaterialApp))
+              .locale
+              ?.languageCode,
+          expected,
+        );
+        expect(find.text(languageNames[expected]!), findsOneWidget);
+        await tester.pumpWidget(const SizedBox());
+      }
+
+      expect(File(language).existsSync(), isFalse);
+      await boot(system);
+      await boot(expected == 'ja' ? const Locale('en') : const Locale('ja'));
+    });
+  }
 
   testWidgets('语言切换保留编辑状态、用户名称和重新启动时的偏好', (tester) async {
     final dir = Directory.systemTemp.createTempSync('blockdock-ui-');
@@ -62,6 +140,8 @@ void main() {
       ..account = root
       ..world = path
       ..save();
+    tester.platformDispatcher.localeTestValue = const Locale('zh', 'CN');
+    addTearDown(tester.platformDispatcher.clearLocaleTestValue);
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(1240, 780);
     addTearDown(tester.view.resetPhysicalSize);

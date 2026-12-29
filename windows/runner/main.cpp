@@ -14,7 +14,10 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   }
 
   // 同一登录会话只允许一个管理器写配置。
-  const wchar_t* title = BlockDockTitle("zh");
+  // 首帧前先使用系统显示语言，Flutter 读到已保存的偏好后同步窗口标题。
+  const auto language = PRIMARYLANGID(GetUserDefaultUILanguage());
+  const char* initial_language = language == LANG_CHINESE ? "zh" : language == LANG_JAPANESE ? "ja" : "en";
+  const wchar_t* title = BlockDockTitle(initial_language);
   HANDLE instance_lock = CreateMutexW(nullptr, FALSE, L"Local\\BlockDock-1.1-8f120ac1");
   if (instance_lock && GetLastError() == ERROR_ALREADY_EXISTS) {
     HWND previous = nullptr;
@@ -26,8 +29,12 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
       if (IsIconic(previous)) ShowWindow(previous, SW_RESTORE);
       SetForegroundWindow(previous);
     } else {
-      MessageBoxW(nullptr, L"请先关闭正在运行的旧版方块仓，再打开此版本。",
-                  L"方块仓", MB_ICONINFORMATION | MB_OK);
+      const wchar_t* message = language == LANG_CHINESE
+          ? L"请先关闭正在运行的旧版方块仓，再打开此版本。"
+          : language == LANG_JAPANESE
+              ? L"起動中の旧バージョンを閉じてから、このバージョンを開いてください。"
+              : L"Close the older version of BlockDock before opening this one.";
+      MessageBoxW(nullptr, message, title, MB_ICONINFORMATION | MB_OK);
     }
     CloseHandle(instance_lock);
     return EXIT_SUCCESS;

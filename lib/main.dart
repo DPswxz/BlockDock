@@ -69,18 +69,30 @@ class _BlockDockState extends State<BlockDock> {
   @override
   void initState() {
     super.initState();
-    appLanguage = 'zh';
+    appLanguage = _loadLanguage();
+    unawaited(_setTitle());
+  }
+
+  String _loadLanguage() {
+    final system = WidgetsBinding
+        .instance
+        .platformDispatcher
+        .locale
+        .languageCode
+        .toLowerCase();
+    final initial = languageNames.containsKey(system) ? system : 'en';
     try {
-      if (File(languagePath).existsSync()) {
+      if (!File(languagePath).existsSync()) {
+        // 首次启动才按 Windows 语言初始化，之后沿用已保存的选择。
+        saveJson(languagePath, {'language': initial});
+      } else {
         final code = readObject(languagePath)['language'];
-        if (code is String && languageNames.containsKey(code)) {
-          appLanguage = code;
-        }
+        if (code is String && languageNames.containsKey(code)) return code;
       }
     } catch (_) {
-      /* 无法读取时用中文启动，保留原配置。 */
+      // 配置损坏或目录只读时保留原文件，本次仍按系统语言启动。
     }
-    if (appLanguage != 'zh') _setTitle();
+    return initial;
   }
 
   Future<void> _setTitle() async {
@@ -94,9 +106,11 @@ class _BlockDockState extends State<BlockDock> {
   }
 
   bool setLanguage(String code) {
-    if (code == appLanguage || !languageNames.containsKey(code)) return true;
-    setState(() => appLanguage = code);
-    _setTitle();
+    if (!languageNames.containsKey(code)) return false;
+    if (code != appLanguage) {
+      setState(() => appLanguage = code);
+      unawaited(_setTitle());
+    }
     try {
       saveJson(languagePath, {'language': code});
       return true;

@@ -126,6 +126,8 @@ void main() {
       data.truncateSync(_mb);
       data.closeSync();
     }
+    tester.platformDispatcher.localeTestValue = const Locale('zh', 'CN');
+    addTearDown(tester.platformDispatcher.clearLocaleTestValue);
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(1280, 820);
     addTearDown(tester.view.resetPhysicalSize);

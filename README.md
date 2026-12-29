@@ -1,21 +1,23 @@
-# 方块仓 · BlockDock
+# BlockDock
 
-简体中文 · [English](README.en.md) · [下载 Windows x64 版](https://github.com/DPswxz/BlockDock/releases/latest)
+**English** · [简体中文](README.zh-CN.md) · [Download for Windows x64](https://github.com/DPswxz/BlockDock/releases/latest)
 
-Minecraft 基岩版模组管理器。联动管理行为包和资源包，调整载入顺序，保存跨世界预设，也可以按来源、分类和占用空间整理模组。
+Manage Minecraft Bedrock add-ons on Windows. Enable resource and behavior packs together, reorder them independently, and save presets for other worlds.
 
-## 快速开始
+![BlockDock showing the mod library, pack sizes and resource pack load order](docs/screenshots/blockdock-en.png)
 
-1. 关闭游戏，完整解压文件名以 `-win-x64.zip` 结尾的压缩包，运行 `BlockDock.exe`。
-2. 选择世界，拖入 `.mcaddon`、`.mcpack` 或 `.zip`，启用模组并调整顺序。
-3. 点击 **应用到世界**。修改前建议备份存档。
+## Quick start
 
-要在其他世界使用「外部 · 世界内」模组，选择 **⋯ → 转为共享模组**。已有共享版本时选择 **合并世界副本**。复制存档时记得另存共享模组。
+1. Close Minecraft. Extract the entire `-win-x64.zip` archive and run `BlockDock.exe`.
+2. Select a world. Drop a `.mcaddon`, `.mcpack` or `.zip` file into the mod library, then enable the mod.
+3. Set the load order under **Resources** and **Behavior**. Back up your world, then click **Apply to world**.
 
-## 我的库
+**Language** follows your Windows display language on first launch. BlockDock supports English, Simplified Chinese and Japanese. Other languages default to English. Use the language menu at the bottom left to change your preference.
 
-本地管理无需登录。使用 Windows 发行版时，打开 **账户与商店 → 登录微软账号 → 用默认浏览器登录**，在微软官网输入方块仓显示的代码，用自己的账号授权。无需注册 Azure 应用。
+## Worlds and My Library
 
-打开 **账户与商店** 即可查看 **我的库**。首次同步后，每 5 分钟最多自动比对一次已拥有的商品。刚购买模组或想检查版本更新时，点击 **刷新**。部分商品仍需在游戏内下载。共享电脑上建议取消自动登录。
+- **Share across worlds** moves a world’s external mod into the shared folder. Use **Merge world copies** for identical copies. Back up shared mods separately when copying a world.
+- **Account & Store → Sign in with Microsoft** opens the sign-in flow for **My Library**. Follow the instructions in your browser. The Windows release requires no Azure setup. Local mods work offline without sign-in.
+- **Refresh** checks for new purchases and updates. Some Marketplace items still require an in-game download.
 
-[源码构建](BUILD.md) · 本项目由社区独立开发，与 Mojang 和 Microsoft 无关联。
+[Build from source](BUILD.md) · Independent community project. Not affiliated with Mojang or Microsoft.

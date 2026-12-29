@@ -51,6 +51,8 @@ void main() {
     }
     final addon = File(p.join(temp.path, 'demo.mcaddon'))
       ..writeAsBytesSync(zip(data));
+    tester.platformDispatcher.localeTestValue = const Locale('zh', 'CN');
+    addTearDown(tester.platformDispatcher.clearLocaleTestValue);
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(1240, 780);
     addTearDown(tester.view.resetPhysicalSize);
