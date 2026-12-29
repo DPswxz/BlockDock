@@ -16,4 +16,4 @@
 
 首次启动时，方块仓会根据 Windows 设置选择界面语言。点击左下角切换语言，模组和商城商品名会优先显示对应译名。
 
-[源码构建](BUILD.md) &emsp; 本项目由社区独立开发，与 Mojang 和 Microsoft 无关联。
+[源码构建](BUILD.md) &emsp; [MIT 许可证](LICENSE) &emsp; 本项目由社区独立开发，与 Mojang 和 Microsoft 无关联。

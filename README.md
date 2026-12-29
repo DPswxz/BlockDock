@@ -16,4 +16,4 @@ Manage Minecraft Bedrock add-ons on Windows. Enable resource and behavior packs 
 
 On first launch, BlockDock selects a language based on your Windows settings. Use the menu at the bottom left to change it. Pack and Marketplace names follow your selection when translations are available.
 
-[Build from source](BUILD.md) &emsp; Independent community project. Not affiliated with Mojang or Microsoft.
+[Build from source](BUILD.md) &emsp; [MIT License](LICENSE) &emsp; Independent community project. Not affiliated with Mojang or Microsoft.
