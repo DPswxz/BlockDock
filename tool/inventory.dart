@@ -13,7 +13,7 @@ void main() {
       final t = Stopwatch()..start();
       final sizes = scanSizes([for (final x in lib.packs) x.path!]);
       stdout.writeln(
-        '${world.name} · ${groups.list.length} 组 · 大小扫描 ${t.elapsedMilliseconds}ms · ${lib.warnings} · 顺序不同 ${groups.diverged(world.config)}',
+        '${world.name} · ${groups.list.length} 组 · 大小扫描 ${t.elapsedMilliseconds}ms · ${lib.warnings} · 资源包 ${world.config[Kind.resource].length} · 行为包 ${world.config[Kind.behavior].length}',
       );
       for (final m in groups.list) {
         stdout.writeln(

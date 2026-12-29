@@ -32,7 +32,9 @@ mixin _InstallTargets {
           );
         }
         if (prev.source == Source.market && pack.source != Source.market) {
-          throw Problem(tr("「{0}」是商城包。请从「库」使用官方文件更新，不能用第三方文件覆盖。", [prev.name]));
+          throw Problem(
+            tr("「{0}」是商城包。请从「我的库」使用官方文件更新，不能用第三方文件覆盖。", [prev.name]),
+          );
         }
         final group = mods.of(prev);
         if (group.parts.any((part) => !ids.contains(part.id))) {

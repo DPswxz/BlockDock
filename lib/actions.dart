@@ -190,8 +190,9 @@ extension _Actions on _HomeState {
     });
   }
 
-  String names(List<Pack> list) =>
-      list.map((x) => '${x.name} · ${x.kind.label}  v${x.version}').join('\n');
+  String names(List<Pack> list) => list.resourcesFirst
+      .map((x) => '${x.name} · ${x.kind.label}  v${x.version}')
+      .join('\n');
   void hide(Mod mod) {
     final show = mod.hidden(prefs.hidden);
     repaint(() {
@@ -421,7 +422,7 @@ extension _Actions on _HomeState {
       }
     }
     final detail = [
-      tr("将写入「{0}」的两个包列表，并备份先前的配置。", [w.name]),
+      tr("将备份「{0}」的配置，只写入有改动的包列表。", [w.name]),
       if (added.isNotEmpty) tr("启用 {0} 项\n{1}", [added.length, names(added)]),
       if (removed.isNotEmpty)
         tr("停用 {0} 项\n{1}", [removed.length, names(removed)]),
@@ -457,7 +458,7 @@ extension _Actions on _HomeState {
     if (mod.source == Source.market) {
       await openAccount();
       if (!mounted) return;
-      selectShelf(3);
+      if (!inLibrary) _showShelf(_ShelfTab.library);
       if (market.hasList) {
         final match = _accountMatches()
             .where(
@@ -569,7 +570,7 @@ extension _Actions on _HomeState {
       final count = plan.changes.length;
       final info = [
         '${mod.name}   ·   ${sizeText(mod.bytes(sizes))}',
-        for (final x in mod.parts)
+        for (final x in mod.parts.resourcesFirst)
           '${x.kind.label}   v${x.version}   ${sizeText(sizes[x.path])}',
         if (plan.worldId != null)
           tr("\n仅移除「{0}」存档内的副本，保留其他世界和共享目录中的文件。", [plan.worldName]),

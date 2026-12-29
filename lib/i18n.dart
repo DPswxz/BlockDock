@@ -24,7 +24,7 @@ String nativeText(String message) {
 }
 
 const translations = <String, (String, String)>{
-  "检查商店下载与世界历史": ("Checking downloads and worlds", "ダウンロードとワールドを確認中"),
+  "刷新模组列表": ("Refreshing mods", "アドオン一覧を更新中"),
   "默认浏览器未打开": ("Couldn’t open the browser", "ブラウザーを開けませんでした"),
   "请检查 Windows 默认浏览器设置。": (
     "Check your default browser in Windows.",
@@ -73,9 +73,9 @@ const translations = <String, (String, String)>{
   "最近同步": ("Last sync", "最終同期"),
   "尚未同步": ("Not synced", "未同期"),
   "  ·  自动登录已开启": ("  ·  Auto sign-in on", "  ·  自動ログイン有効"),
-  "正在连接微软账户，请在「库」查看进度。": (
-    "Connecting to Microsoft. Check Library for progress.",
-    "Microsoft に接続中です。「ライブラリ」で進行状況を確認できます。",
+  "正在连接微软账户，请在「我的库」查看进度。": (
+    "Connecting to Microsoft. Check My Library for progress.",
+    "Microsoft に接続中です。「マイライブラリ」で進行状況を確認できます。",
   ),
   "登录后查看我的库，按包 ID 匹配本机文件。": (
     "Sign in to match your library to local packs by ID.",
@@ -84,20 +84,15 @@ const translations = <String, (String, String)>{
   "我的库": ("My Library", "マイライブラリ"),
   "查看登录进度": ("Sign-in progress", "ログイン状況"),
   "登录微软账号": ("Sign in with Microsoft", "Microsoft でログイン"),
-  "账户官网": ("Account", "アカウント"),
-  "使用默认浏览器打开微软账户官网": (
-    "Open your Microsoft account in the default browser",
-    "既定のブラウザーで Microsoft アカウントを開く",
-  ),
   "浏览商城": ("Marketplace", "マーケット"),
   "使用默认浏览器打开 Minecraft 中文商城": (
     "Open Minecraft Marketplace in the default browser",
     "既定のブラウザーでマーケットプレイスを開く",
   ),
   "账户与下载说明": ("Account and download help", "アカウントとダウンロードのヘルプ"),
-  "登录和官网链接会在 Windows 默认浏览器中打开。请核对浏览器里选择的微软账号。断开方块仓不会退出浏览器或游戏中的账号。\n\n": (
+  "登录和商城链接会在 Windows 默认浏览器中打开。请核对浏览器里选择的微软账号。断开方块仓不会退出浏览器或游戏中的账号。\n\n": (
     "Sign-in and store links open in your default browser. Check which Microsoft account is selected. Signing out of BlockDock keeps your game and browser sessions active.\n\n",
-    "ログイン画面と公式サイトは既定のブラウザーで開きます。Microsoft アカウントを確認してください。BlockDockからログアウトしても、ゲームとブラウザーではログイン状態が続きます。\n\n",
+    "ログイン画面とマーケットプレイスは既定のブラウザーで開きます。Microsoft アカウントを確認してください。BlockDockからログアウトしても、ゲームとブラウザーではログイン状態が続きます。\n\n",
   ),
   "「登录微软账号」会请求独立的 Xbox 授权。请核对微软页面中的应用名称。库默认显示模组、世界和混搭包。装扮、礼包、其他内容和待核对的商品可在「其它」中查看。启用自动登录后，方块仓会按游戏目录加密保存续期凭证和清单。点「退出登录」可清除当前目录的记录。\n\n":
       (
@@ -110,9 +105,7 @@ const translations = <String, (String, String)>{
         "インストールや更新の前に容量とバージョンを確認できます。確定後にダウンロード、検証、インストールを自動で行います。直接入手できない場合は「入手方法」から公式ページかゲームを開けます。ごみ箱からも復元できます。",
       ),
   "统计中": ("Calculating", "計算中"),
-  "本机模组": ("Local mods", "インストール済み"),
-  "可恢复的商店模组": ("Restorable mods", "復元できるアドオン"),
-  "缺失记录": ("Missing packs", "不足パック"),
+  "商城内容": ("Collection", "コンテンツ"),
   "{0} 项": ("{0} items", "{0} 件"),
   "缓存 · {0} 项": ("Cached · {0} items", "キャッシュ · {0} 件"),
   "连接中": ("Connecting", "接続中"),
@@ -121,32 +114,23 @@ const translations = <String, (String, String)>{
   "未选择游戏目录": ("No folder selected", "未選択"),
   "{0}  ·  {1} 个世界": ("{0}  ·  Worlds {1}", "{0}  ·  {1} ワールド"),
   "读取提示": ("Scan warnings", "読み取りの警告"),
+  "刷新": ("Refresh", "再読み込み"),
   "切换目录": ("Switch folder", "切り替え"),
-  "刷新本机记录": ("Refresh local files", "ローカルを再確認"),
-  "本机已安装 {0}": ("Installed {0}", "導入済み {0}"),
-  "可恢复 {0}": ("Restore {0}", "復元 {0}"),
-  "缺失记录 {0}": ("Missing {0}", "不足 {0}"),
-  "库": ("Library", "ライブラリ"),
+  "刷新本机文件、同步库并检查更新": (
+    "Refresh local files, sync library and check for updates",
+    "ローカルファイルとライブラリを更新し、アップデートを確認",
+  ),
+  "更多生物群系 · Biomes O’ Plenty": ("Biomes O’ Plenty", "Biomes O’ Plenty"),
+  "已安装 {0}": ("Installed {0}", "導入済み {0}"),
   "搜索名称、作者或 ID": ("Search by name, creator or ID", "名前、作者、ID で検索"),
   "搜索名称或 UUID": ("Search names or UUIDs", "名前や UUID で検索"),
   "清空搜索": ("Clear search", "検索をクリア"),
   "全部": ("All", "すべて"),
-  "第三方含共享包、开发包及当前世界内的普通模组。官方购买含免费和订阅内容。": (
-    "Third-party includes shared, development and local world packs. Store includes free and subscription items.",
-    "外部には共有・開発・ワールド内の通常パックを含みます。ストアには無料・サブスク商品も含まれます。",
-  ),
-  "恢复回收站里的原文件，无需启动游戏。恢复后仍需游戏核验授权。": (
-    "Restore original files without launching Minecraft. The game will verify access.",
-    "ゲームを起動せずに元のファイルを復元できます。利用権はゲームで確認されます。",
-  ),
-  "仅列出存档引用过但找不到对应版本的包，含本地模组和旧版本，不能证明已购买。": (
-    "Worlds reference these missing versions. This can include local or older packs and does not establish ownership.",
-    "ワールドで参照されたバージョンが見つかりません。ローカル版や旧版を含み、購入の証明にはなりません。",
+  "官方含免费和订阅内容。第三方含共享包、开发包及世界内的普通模组。": (
+    "Official includes free and subscription content. Third-party includes shared, development and world packs.",
+    "公式には無料・サブスクのコンテンツ、外部には共有・開発・ワールド内のパックが含まれます。",
   ),
   "没有匹配结果": ("No matches", "一致する項目なし"),
-  "暂无匹配的本机模组": ("No matching mods", "該当するアドオンなし"),
-  "没有可恢复的商店模组": ("Nothing to restore", "復元できる項目なし"),
-  "未发现缺失的包": ("No missing packs", "不足パックなし"),
   "请更换关键词或清空搜索。": (
     "Try another search or clear the field.",
     "別のキーワードで検索するか、検索欄をクリアしてください。",
@@ -155,26 +139,12 @@ const translations = <String, (String, String)>{
     "Select All or check hidden mods and the game folder.",
     "「すべて」を選ぶか、非表示リストとゲームフォルダーを確認してください。",
   ),
-  "通过方块仓移入回收站的商店文件可以在此一键恢复。": (
-    "Restore store files moved to Trash with BlockDock here.",
-    "BlockDock でごみ箱に移したストアのファイルを復元できます。",
-  ),
-  "此处仅检查所选游戏目录下的世界记录。": (
-    "Only worlds in the selected game folder are checked.",
-    "選択中のゲームフォルダー内のワールドだけを確認します。",
-  ),
   "返回模组库": ("Back to mods", "アドオンへ"),
   "未选择世界": ("No world selected", "ワールド未選択"),
   "当前世界  ·  {0}": ("World  ·  {0}", "ワールド  ·  {0}"),
   "待应用": ("Pending", "未適用"),
   "应用到世界": ("Apply to world", "ワールドに適用"),
   "一键恢复": ("Restore", "復元"),
-  "查看记录": ("View record", "記録を表示"),
-  "{0}  ·  v{1}\n{2}\n\n相关世界\n{3}\n\n本机找不到此版本。普通模组可以从模组库导入安装文件。商店内容需在游戏中核实授权并下载。":
-      (
-        "{0}  ·  v{1}\n{2}\n\nWorlds\n{3}\n\nThis version is missing. Import local mods from Mods. Verify and download store items in Minecraft.",
-        "{0}  ·  v{1}\n{2}\n\n関連ワールド\n{3}\n\nこのバージョンがありません。外部アドオンは一覧からインポートし、ストア商品はゲーム内で確認して入手してください。",
-      ),
   "有尚未应用的调整": ("Unapplied changes", "未適用の変更"),
   "继续将放弃本次启用、停用和排序调整。已保存的预设不受影响。": (
     "Continuing discards changes to enabled mods and load order. Saved presets are kept.",
@@ -249,9 +219,9 @@ const translations = <String, (String, String)>{
     "「{0}」を読み込みました。確認後にワールドに適用してください。",
   ),
   "当前配置已与「{0}」一致": ("Already matches “{0}”", "現在の設定は「{0}」と同じです"),
-  "将写入「{0}」的两个包列表，并备份先前的配置。": (
-    "Save both pack lists for “{0}” and back up its previous settings.",
-    "「{0}」に両方のパック一覧を書き込み、変更前の設定をバックアップします。",
+  "将备份「{0}」的配置，只写入有改动的包列表。": (
+    "Back up “{0}” settings and save only the changed pack lists.",
+    "「{0}」の設定をバックアップし、変更されたパック一覧だけを保存します。",
   ),
   "启用 {0} 项\n{1}": ("Enable {0}\n{1}", "有効化 {0} 件\n{1}"),
   "停用 {0} 项\n{1}": ("Disable {0}\n{1}", "無効化 {0} 件\n{1}"),
@@ -347,8 +317,8 @@ const translations = <String, (String, String)>{
     "“{0}” in {1} is protected or has a different type. Automatic replacement is unavailable.",
     "「{1}」の「{0}」は保護されているか種類が異なるため自動置換できません。",
   ),
-  "「{0}」是商城包。请从「库」使用官方文件更新，不能用第三方文件覆盖。": (
-    "“{0}” is a store pack. Update from Library using official files only.",
+  "「{0}」是商城包。请从「我的库」使用官方文件更新，不能用第三方文件覆盖。": (
+    "“{0}” is a store pack. Update from My Library using official files only.",
     "「{0}」はストア商品です。ライブラリから公式ファイルで更新してください。",
   ),
   "「{0}」需要配套更新，请同时选择行为包和资源包。": (
@@ -981,7 +951,7 @@ const translations = <String, (String, String)>{
   ),
   "行为包": ("Behavior", "ビヘイビアー"),
   "第三方": ("Third-party", "外部"),
-  "官方购买": ("Store", "ストア"),
+  "官方": ("Official", "公式"),
   "共享": ("Shared", "共有"),
   "开发": ("Dev", "開発"),
   "世界内": ("In world", "ワールド内"),
@@ -1030,10 +1000,6 @@ const translations = <String, (String, String)>{
   "冒险与生存": ("Adventure & survival", "冒険・サバイバル"),
   "其他": ("Other", "その他"),
   "双包": ("Paired", "セット"),
-  "载入顺序与当前世界不匹配。请刷新列表。": (
-    "Load order differs from world. Refresh.",
-    "読み込み順が一致しません。更新してください。",
-  ),
   "同一模组需要不同版本，请分别检查依赖。": (
     "Conflicting versions. Check dependencies.",
     "必要なバージョンが異なります。依存関係を確認してください。",
@@ -1538,16 +1504,16 @@ const translations = <String, (String, String)>{
     "無料やサブスクリプションを含むマーケットプレイスの商品別に表示します。",
   ),
   "查看我的库": ("View my library", "マイライブラリを表示"),
-  "查看库和本机模组": ("View library and local mods", "ライブラリとローカル Mod を表示"),
+  "查看我的库和已安装模组": ("View library and local mods", "ライブラリとローカル Mod を表示"),
   "没有符合条件的隐藏模组": ("No matching hidden mods", "該当する非表示の Mod なし"),
   "暂无匹配的模组": ("No matching mods", "該当する Mod なし"),
   "隐藏不影响世界中的启用状态。": (
     "Hidden mods keep their current status in each world.",
     "非表示にしてもワールドでの有効状態は変わりません。",
   ),
-  "本机暂无匹配的商城包。可在「账户与商店 → 库」查看未下载的模组。": (
-    "No matching local Marketplace packs. See Account & Store → Library for available downloads.",
-    "該当するローカル商品はありません。「アカウントとストア → ライブラリ」で未取得の Mod を確認できます。",
+  "本机暂无匹配的商城包。可在「账户与商店 → 我的库」查看未下载的模组。": (
+    "No matching local Marketplace packs. See Account & Store → My Library for available downloads.",
+    "該当するローカル商品はありません。「アカウントとストア → マイライブラリ」で未取得の Mod を確認できます。",
   ),
   "试试其他分类，或拖入模组安装包。": (
     "Try a different category or drop a mod file here.",
@@ -1571,26 +1537,15 @@ const translations = <String, (String, String)>{
   "隐藏模组": ("Hide mod", "Mod を非表示"),
   "载入顺序": ("Load order", "読み込み順"),
   "存为预设": ("Save preset", "保存"),
-  "拖动整套排序，顶部优先": ("Drag to reorder. Top takes priority.", "ドラッグで並べ替え、上が優先"),
   "隐藏 {0} 项": ("{0} hidden", "{0} 件非表示"),
-  "行为包和资源包会一起启用、停用和排序": (
-    "Behavior and resource packs are enabled, disabled and reordered together",
-    "行動パックとリソースパックの有効化、無効化、並べ替えを連動します",
-  ),
-  "双包联动": ("Linked packs", "連動中"),
-  "原有两列顺序不同": ("Pack orders differ", "順序が異なります"),
-  "一键对齐": ("Align", "整列"),
-  "按当前展示的顺序对齐两类包，应用后生效": (
-    "Align both pack types to the displayed order when applied",
-    "適用時に両方のパックを表示順に揃えます",
-  ),
+  "按{0}顺序显示": ("Show {0} order", "{0}の順で表示"),
   "暂无可见模组": ("No visible mods", "表示する Mod なし"),
   "请选择世界": ("Select a world", "ワールドを選択"),
   "隐藏模组仍按原顺序生效。": (
     "Hidden mods remain active in their original order.",
     "非表示の Mod も元の順序で動作します。",
   ),
-  "从模组库启用后，可在此调整整套模组的顺序。": (
+  "从模组库启用后，可在此调整当前列表的顺序。": (
     "Enable mods in the mod library, then drag to change their load order.",
     "ライブラリから有効にした Mod の読み込み順をここで変更できます。",
   ),

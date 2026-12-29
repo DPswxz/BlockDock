@@ -166,65 +166,46 @@ class Mods {
   Mod forRef(Kind k, Ref r) =>
       _byKey['${r.id}@${r.version}'] ?? of(library.lookup(k, r));
 
-  // 老世界的两套顺序可能不同，展示以行为包为主，独立资源包尽量保留邻接位置。
-  // 读取不改盘，也不隐式重排。用户拖动或明确对齐后才同时投影到两套列表。
+  // 预设计数、依赖检查按模组去重，不用这个汇总列表写回载入顺序。
   List<Mod> ordered(StackSet s) {
-    final result = [for (final r in s[Kind.behavior]) forRef(Kind.behavior, r)];
-    final resources = [
-      for (final r in s[Kind.resource]) forRef(Kind.resource, r),
+    final seen = <String>{};
+    return [
+      for (final kind in Kind.values)
+        for (final mod in s[kind].map((ref) => forRef(kind, ref)))
+          if (seen.add(mod.key)) mod,
     ];
-    final known = result.map((m) => m.key).toSet();
-    int? anchor;
-    for (final m in resources.reversed) {
-      if (known.add(m.key)) {
-        anchor ??= result.length;
-        result.insert(anchor, m);
-      } else {
-        anchor = result.indexWhere((v) => v.key == m.key);
-      }
+  }
+
+  // 保留真实下标，隐藏项仍占原来的位置。两栏分别使用各自的存档引用。
+  List<({int index, Mod mod})> visibleOrder(
+    StackSet s,
+    Kind kind,
+    Set<String> hidden,
+  ) {
+    final rows = <({int index, Mod mod})>[];
+    for (final (index, ref) in s[kind].indexed) {
+      final mod = forRef(kind, ref);
+      if (!mod.hidden(hidden)) rows.add((index: index, mod: mod));
     }
-    return result;
+    return rows;
   }
 
-  void project(StackSet s, List<Mod> order) {
-    for (final k in Kind.values) {
-      final refs = [
-        for (final m in order)
-          for (final x in m.parts)
-            if (x.kind == k) ...s[k].where(x.matches),
-      ];
-      if (refs.length != s[k].length) throw Problem(tr('载入顺序与当前世界不匹配。请刷新列表。'));
-      s[k]
-        ..clear()
-        ..addAll(refs);
-    }
-  }
-
-  bool diverged(StackSet s) {
-    final copy = s.copy();
-    project(copy, ordered(s));
-    return !copy.same(s);
-  }
-
-  void reorder(StackSet s, int from, int to, Set<String> hidden) {
-    final items = ordered(s);
-    final indices = [
-      for (int i = 0; i < items.length; i++)
-        if (!items[i].hidden(hidden)) i,
-    ];
-    final shown = indices.map((i) => items[i]).toList();
+  void reorder(StackSet s, Kind kind, int from, int to, Set<String> hidden) {
+    final rows = visibleOrder(s, kind, hidden);
     if (from == to ||
         from < 0 ||
         to < 0 ||
-        from >= shown.length ||
-        to >= shown.length) {
+        from >= rows.length ||
+        to >= rows.length) {
       return;
     }
-    shown.insert(to, shown.removeAt(from));
-    for (var i = 0; i < indices.length; i++) {
-      items[indices[i]] = shown[i];
+    final refs = s[kind];
+    final moved = refs[rows[from].index];
+    final step = from < to ? 1 : -1;
+    for (int i = from; i != to; i += step) {
+      refs[rows[i].index] = refs[rows[i + step].index];
     }
-    project(s, items);
+    refs[rows[to].index] = moved;
   }
 
   StackSet enable(
@@ -256,14 +237,14 @@ class Mods {
     }
     for (final x in wanted.values.toList().reversed) {
       final existing = current.find(x.kind, x.id);
-      if (existing != null && !x.matches(existing)) {
+      // 补齐另一类包时，已启用的相同版本不应跳到顶部。
+      if (existing != null && x.matches(existing)) continue;
+      if (existing != null) {
         for (final part in forRef(x.kind, existing).parts) {
           next[part.kind].removeWhere(part.matches);
         }
       }
-      final keep = existing != null && x.matches(existing)
-          ? existing
-          : previous?.find(x.kind, x.id);
+      final keep = previous?.find(x.kind, x.id);
       next[x.kind].removeWhere((r) => r.id == x.id);
       next[x.kind].insert(0, keep != null && x.matches(keep) ? keep : x.ref);
     }

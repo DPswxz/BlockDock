@@ -420,19 +420,23 @@ extension _Views on _HomeState {
                       else
                         Row(
                           children: [
-                            sym(Icons.extension_outlined, 15, copper),
-                            gap(6),
-                            txt(
-                              tr("{0} 行为包", [draft[Kind.behavior].length]),
-                              13,
-                            ),
-                            gap(17),
-                            sym(Icons.layers_outlined, 16, diamond),
-                            gap(6),
-                            txt(
-                              tr("{0} 资源包", [draft[Kind.resource].length]),
-                              13,
-                            ),
+                            for (final k in packDisplayOrder) ...[
+                              if (k != packDisplayOrder.first) gap(17),
+                              sym(
+                                k == Kind.resource
+                                    ? Icons.layers_outlined
+                                    : Icons.extension_outlined,
+                                k == Kind.resource ? 16 : 15,
+                                k == Kind.resource ? diamond : copper,
+                              ),
+                              gap(6),
+                              txt(
+                                tr(k == Kind.resource ? "{0} 资源包" : "{0} 行为包", [
+                                  draft[k].length,
+                                ]),
+                                13,
+                              ),
+                            ],
                           ],
                         ),
                     ],
@@ -478,13 +482,13 @@ extension _Views on _HomeState {
     final nHidden = list.where((m) => m.hidden(prefs.hidden)).length;
     final q = search.text.toLowerCase().trim();
 
+    final origin = filter > 0 && filter <= ModOrigin.values.length
+        ? ModOrigin.values[filter - 1]
+        : null;
     final rows = list.where((m) {
       if (m.hidden(prefs.hidden) != hiddenView) return false;
-      if (filter == 1 && m.origin != ModOrigin.thirdParty ||
-          filter == 2 && m.origin != ModOrigin.marketplace ||
-          filter == 3 && !m.used(draft)) {
-        return false;
-      }
+      if (origin != null && m.origin != origin) return false;
+      if (filter == ModOrigin.values.length + 1 && !m.used(draft)) return false;
       if (category != null && m.category(prefs.categories) != category) {
         return false;
       }
@@ -507,25 +511,27 @@ extension _Views on _HomeState {
             padding: EdgeInsets.fromLTRB(pad, 14, pad, 0),
             child: Row(
               children: [
-                Flexible(
-                  flex: 8,
+                Expanded(
                   child: fitLabel(
-                    txt(hiddenView ? tr('已隐藏') : tr('模组库'), 17, ink, heavy),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        txt(hiddenView ? tr('已隐藏') : tr('模组库'), 17, ink, heavy),
+                        gap(8),
+                        count(rows.length),
+                        if (!slim && measured.isNotEmpty) ...[
+                          gap(9),
+                          txt(
+                            '${measured.length < rows.length ? '≥ ' : ''}${sizeText(total)}',
+                            12,
+                            muted,
+                          ),
+                        ],
+                      ],
+                    ),
                   ),
                 ),
                 gap(8),
-                count(rows.length),
-                if (!slim && rows.isNotEmpty && measured.isNotEmpty) ...[
-                  gap(9),
-                  Flexible(
-                    child: txt(
-                      '${measured.length < rows.length ? '≥ ' : ''}${sizeText(total)}',
-                      12,
-                      muted,
-                    ),
-                  ),
-                ],
-                const Spacer(),
                 if (library.warnings.isNotEmpty)
                   square(
                     Icons.warning_amber_rounded,
@@ -734,7 +740,7 @@ extension _Views on _HomeState {
               ],
             ),
           ),
-          if (filter == 2)
+          if (origin == ModOrigin.marketplace)
             Container(
               padding: EdgeInsets.fromLTRB(pad, 4, pad, 4),
               color: accentPanel.withValues(alpha: .55),
@@ -748,7 +754,7 @@ extension _Views on _HomeState {
                     quiet: true,
                     color: accent,
                     height: 30,
-                    tip: tr('查看库和本机模组'),
+                    tip: tr('查看我的库和已安装模组'),
                   ),
                 ],
               ),
@@ -761,8 +767,8 @@ extension _Views on _HomeState {
                     hiddenView ? tr('没有符合条件的隐藏模组') : tr('暂无匹配的模组'),
                     hiddenView
                         ? tr('隐藏不影响世界中的启用状态。')
-                        : filter == 2
-                        ? tr('本机暂无匹配的商城包。可在「账户与商店 → 库」查看未下载的模组。')
+                        : origin == ModOrigin.marketplace
+                        ? tr('本机暂无匹配的商城包。可在「账户与商店 → 我的库」查看未下载的模组。')
                         : tr('试试其他分类，或拖入模组安装包。'),
                   )
                 : ListView.separated(
@@ -860,7 +866,7 @@ extension _Views on _HomeState {
                   ),
                   gap(4),
                   hint(
-                    mod.parts
+                    mod.parts.resourcesFirst
                         .map((p) => '${p.kind.label}   ${spaceOf(p)}')
                         .join('\n'),
                     FittedBox(
@@ -869,8 +875,9 @@ extension _Views on _HomeState {
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          for (final x in mod.parts) ...[
-                            if (x != mod.main) gap(13),
+                          for (final (index, x)
+                              in mod.parts.resourcesFirst.indexed) ...[
+                            if (index != 0) gap(13),
                             sym(
                               x.kind == Kind.behavior
                                   ? Icons.extension_outlined
@@ -958,7 +965,7 @@ extension _Views on _HomeState {
                   hiddenView && !account ? tr('取消隐藏') : tr('隐藏模组'),
                   ink,
                 ),
-                for (final p in mod.parts)
+                for (final p in mod.parts.resourcesFirst)
                   if (p.path != null)
                     (
                       p.kind.code,
@@ -995,13 +1002,15 @@ extension _Views on _HomeState {
 
   Widget orderPane(bool slim) {
     final mods = groups;
-    final full = mods.ordered(draft);
-    final visible = full.where((m) => !m.hidden(prefs.hidden)).toList();
-    final missing = full.length - visible.length;
+    final primary = draft[orderKind].isNotEmpty || draft.length == 0
+        ? orderKind
+        : (orderKind == Kind.resource ? Kind.behavior : Kind.resource);
+    final visible = mods.visibleOrder(draft, primary, prefs.hidden);
+    final total = draft[primary].length;
+    final missing = total - visible.length;
     final pad = slim ? 11.0 : 16.0;
-    final diverged = mods.diverged(draft);
     void move(int from, int dest) {
-      repaint(() => mods.reorder(draft, from, dest, prefs.hidden));
+      repaint(() => mods.reorder(draft, primary, from, dest, prefs.hidden));
     }
 
     Widget usage(Kind k) {
@@ -1010,10 +1019,8 @@ extension _Views on _HomeState {
       final n = known.fold<int>(0, (s, p) => s + sizes[p.path]!);
       final color = k == Kind.behavior ? copper : diamond;
       return Expanded(
-        child: Container(
-          decoration: box(color.withValues(alpha: .075), radius: 9),
-          padding: EdgeInsets.symmetric(horizontal: slim ? 8 : 11, vertical: 9),
-          child: Row(
+        child: Tap(
+          Row(
             children: [
               sym(
                 k == Kind.behavior
@@ -1051,6 +1058,16 @@ extension _Views on _HomeState {
               ),
             ],
           ),
+          packs.isEmpty
+              ? null
+              : () {
+                  top(orderScroll);
+                  repaint(() => orderKind = k);
+                },
+          tip: tr('按{0}顺序显示', [k.label]),
+          fill: color.withValues(alpha: primary == k ? .14 : .055),
+          line: primary == k ? color.withValues(alpha: .65) : null,
+          padding: EdgeInsets.symmetric(horizontal: slim ? 8 : 11, vertical: 9),
         ),
       );
     }
@@ -1063,13 +1080,25 @@ extension _Views on _HomeState {
             padding: EdgeInsets.fromLTRB(pad, 14, pad, 0),
             child: Row(
               children: [
-                Flexible(
-                  flex: 8,
-                  child: fitLabel(txt(tr('载入顺序'), 17, ink, heavy)),
+                Expanded(
+                  child: fitLabel(
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        txt(tr('载入顺序'), 17, ink, heavy),
+                        gap(8),
+                        count(total),
+                        if (missing > 0) ...[
+                          gap(8),
+                          Tap(txt(tr("隐藏 {0} 项", [missing]), 12, peach), () {
+                            resetFilter();
+                            repaint(() => hiddenView = true);
+                          }),
+                        ],
+                      ],
+                    ),
+                  ),
                 ),
-                gap(8),
-                count(full.length),
-                const Spacer(),
                 action(
                   tr('存为预设'),
                   Icons.bookmark_add_outlined,
@@ -1084,58 +1113,14 @@ extension _Views on _HomeState {
           Padding(
             padding: EdgeInsets.fromLTRB(pad, 12, pad, 10),
             child: Row(
-              children: [usage(Kind.behavior), gap(8), usage(Kind.resource)],
-            ),
-          ),
-          Padding(
-            padding: EdgeInsets.symmetric(horizontal: pad),
-            child: Row(
               children: [
-                sym(Icons.swap_vert_rounded, 15, dim),
-                gap(5),
-                Expanded(child: txt(tr('拖动整套排序，顶部优先'), 12, muted)),
-                if (missing > 0)
-                  Tap(txt(tr("隐藏 {0} 项", [missing]), 12, peach), () {
-                    resetFilter();
-                    repaint(() => hiddenView = true);
-                  })
-                else
-                  hint(
-                    tr('行为包和资源包会一起启用、停用和排序'),
-                    Row(
-                      children: [
-                        sym(Icons.link_rounded, 16, accent),
-                        gap(4),
-                        txt(tr('双包联动'), 12, accent, med),
-                      ],
-                    ),
-                  ),
+                for (final k in packDisplayOrder) ...[
+                  if (k != packDisplayOrder.first) gap(8),
+                  usage(k),
+                ],
               ],
             ),
           ),
-          gap(11),
-          if (diverged)
-            Padding(
-              padding: EdgeInsets.fromLTRB(pad, 0, pad, 9),
-              child: Container(
-                decoration: box(const Color(0xff3c3021), radius: 8),
-                padding: const EdgeInsets.only(left: 10, right: 3),
-                child: Row(
-                  children: [
-                    Expanded(child: txt(tr('原有两列顺序不同'), 12, peach)),
-                    action(
-                      tr('一键对齐'),
-                      Icons.sync_rounded,
-                      () => repaint(() => mods.project(draft, full)),
-                      color: peach,
-                      quiet: true,
-                      height: 33,
-                      tip: tr('按当前展示的顺序对齐两类包，应用后生效'),
-                    ),
-                  ],
-                ),
-              ),
-            ),
           Expanded(
             child: visible.isEmpty
                 ? empty(
@@ -1143,7 +1128,7 @@ extension _Views on _HomeState {
                     editable ? tr('暂无可见模组') : tr('请选择世界'),
                     missing > 0
                         ? tr('隐藏模组仍按原顺序生效。')
-                        : tr('从模组库启用后，可在此调整整套模组的顺序。'),
+                        : tr('从模组库启用后，可在此调整当前列表的顺序。'),
                   )
                 : ReorderableListView.builder(
                     scrollController: orderScroll,
@@ -1158,12 +1143,15 @@ extension _Views on _HomeState {
                       child: child,
                     ),
                     itemBuilder: (_, i) {
-                      final m = visible[i];
-                      final size = m.bytes(sizes);
+                      final row = visible[i];
+                      final m = row.mod;
+                      final pack =
+                          m.part(primary) ??
+                          library.lookup(primary, draft[primary][row.index]);
                       final subtitle =
-                          '${m.active(draft) ? m.type : tr('配套未启用')} · ${m.badgeLabel} · ${size == null && sizes.isEmpty ? '…' : sizeText(size)}';
+                          '${m.active(draft) ? m.type : tr('配套未启用')} · ${m.badgeLabel} · ${spaceOf(pack)}';
                       return Padding(
-                        key: ValueKey(m.key),
+                        key: ValueKey((primary, m.key)),
                         padding: const EdgeInsets.only(bottom: 7),
                         child: Container(
                           height: 62,
@@ -1190,9 +1178,9 @@ extension _Views on _HomeState {
                                 SizedBox(
                                   width: 22,
                                   child: txt(
-                                    two(full.indexOf(m) + 1),
+                                    two(row.index + 1),
                                     12,
-                                    i == 0 ? accent : muted,
+                                    row.index == 0 ? accent : muted,
                                     bold,
                                   ),
                                 ),
@@ -1218,7 +1206,7 @@ extension _Views on _HomeState {
                                         ),
                                         gap(5),
                                         hint(
-                                          m.parts
+                                          m.parts.resourcesFirst
                                               .map(
                                                 (x) =>
                                                     '${x.kind.label} · ${spaceOf(x)}',

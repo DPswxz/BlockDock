@@ -6,6 +6,26 @@ import 'package:material_ui/material_ui.dart';
 
 import 'model.dart';
 
+// 仅控制界面上的先后顺序，模组主包、文件路径和世界引用仍用原有顺序。
+const packDisplayOrder = [Kind.resource, Kind.behavior];
+
+Iterable<T> _resourcesFirst<T>(
+  Iterable<T> items,
+  Kind? Function(T) kind,
+) sync* {
+  yield* items.where((item) => kind(item) == Kind.resource);
+  yield* items.where((item) => kind(item) != Kind.resource);
+}
+
+extension PackDisplay on Iterable<Pack> {
+  Iterable<Pack> get resourcesFirst => _resourcesFirst(this, (p) => p.kind);
+}
+
+extension ComparisonDisplay on Iterable<PackComparison> {
+  Iterable<PackComparison> get resourcesFirst =>
+      _resourcesFirst(this, (p) => p.kind);
+}
+
 const bg = Color(0xff141414),
     rail = Color(0xff1d1d1e),
     panel = Color(0xff242425),
@@ -136,6 +156,7 @@ Widget action(
   double height = 36,
   bool wide = false,
   bool quiet = false,
+  bool loading = false,
   String tip = '',
 }) {
   final fg = onTap == null
@@ -148,13 +169,19 @@ Widget action(
         mainAxisSize: wide ? MainAxisSize.max : MainAxisSize.min,
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          sym(icon, 17, fg),
+          if (loading)
+            SizedBox.square(
+              dimension: 17,
+              child: CircularProgressIndicator(strokeWidth: 2, color: fg),
+            )
+          else
+            sym(icon, 17, fg),
           gap(7),
           Flexible(child: fitLabel(txt(label, 13, fg, bold))),
         ],
       ),
     ),
-    onTap,
+    loading ? null : onTap,
     tip: tip,
     fill: quiet
         ? Colors.transparent

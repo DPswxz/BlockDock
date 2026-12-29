@@ -1,28 +1,45 @@
 part of 'main.dart';
 
-Shelf _readShelf((Layout, Preferences, List<World>, Library) args) =>
-    Shelf.scan(args.$1, args.$2, args.$3, args.$4);
+enum _ShelfTab { library, installed }
+
+// 库仍需要回收站匹配，但无需为已移除的历史标签遍历所有世界。
+Shelf _readShelf((Layout, Preferences, Library) args) =>
+    Shelf.scan(args.$1, args.$2, const [], args.$3);
 
 CacheUsage _clearDownloads(String home) => DownloadCache(home).clear();
 
 extension _Account on _HomeState {
   Future<void> openAccount() async {
-    if (showAccount) return;
+    if (showAccount) {
+      selectShelf(_ShelfTab.library);
+      return;
+    }
     repaint(() {
       showAccount = true;
-      shelfTab = market.active ? 3 : 0;
+      shelfTab = _ShelfTab.library;
       installedOrigin = null;
       offerFilter = AccountFilter.mods;
       shelf = Shelf.empty;
       accountSearch.clear();
     });
-    await refreshShelf();
-    if (mounted) checkVisibleLinks();
+    await refreshShelf(online: true);
   }
 
-  Future<void> refreshShelf() => work(tr('检查商店下载与世界历史'), () async {
-    await refresh(keep: true);
-  });
+  // 先核对本机版本，再同步同一游戏目录的商城清单。已有登录或续期任务时复用其结果。
+  Future<void> refreshShelf({bool online = false, bool report = false}) async {
+    final key = layout?.key;
+    final sync = online && market.canRefreshLibrary;
+    await work(tr('刷新模组列表'), () async {
+      await refresh(keep: true, keepFilters: true);
+      if (!mounted || layout?.key != key) return;
+      if (sync && market.canRefreshLibrary) {
+        _reportUpdates = report && inLibrary;
+        await market.refresh();
+      } else if (online && market.phase == 'done') {
+        unawaited(checkVisibleLinks());
+      }
+    });
+  }
 
   void closeAccount() => repaint(() => showAccount = false);
 
@@ -50,7 +67,7 @@ extension _Account on _HomeState {
     await _compute(_restore, (layout!, prefs, item));
     await refresh(keep: true);
     repaint(() {
-      shelfTab = 0;
+      shelfTab = _ShelfTab.installed;
       installedOrigin = null;
       accountSearch.clear();
       top(accountScroll);
@@ -120,7 +137,14 @@ extension _Account on _HomeState {
     });
   }
 
+  bool get _showSignOut =>
+      market.hasList ||
+      market.connected ||
+      market.renewable ||
+      (market.loading && market.saved);
+
   Widget accountBanner(bool narrow) {
+    final spacing = narrow ? 6.0 : 9.0;
     return ClipRRect(
       borderRadius: round(14),
       child: CustomPaint(
@@ -154,7 +178,7 @@ extension _Account on _HomeState {
                 market.hasList || market.connected
                     ? '${market.name == 'Xbox 玩家' ? tr(market.name) : market.name}  ·  ${market.showingCache ? tr("缓存") : tr("最近同步")}  ${market.updated == null ? tr("尚未同步") : stamp(market.updated!)}${market.renewable && market.saved ? tr("  ·  自动登录已开启") : ""}'
                     : market.loading
-                    ? tr('正在连接微软账户，请在「库」查看进度。')
+                    ? tr('正在连接微软账户，请在「我的库」查看进度。')
                     : tr('登录后查看我的库，按包 ID 匹配本机文件。'),
                 narrow ? 12 : 13,
                 ink,
@@ -172,7 +196,7 @@ extension _Account on _HomeState {
                         ? Icons.cloud_outlined
                         : Icons.login_rounded,
                     () {
-                      selectShelf(3);
+                      selectShelf(_ShelfTab.library);
                       if (!market.loading &&
                           !market.connected &&
                           !market.hasList) {
@@ -181,21 +205,20 @@ extension _Account on _HomeState {
                     },
                     primary: true,
                   ),
-                  gap(9),
-                  action(
-                    tr('账户官网'),
-                    Icons.manage_accounts_outlined,
-                    () => accountPage('microsoft'),
-                    tip: tr('使用默认浏览器打开微软账户官网'),
+                  gap(spacing),
+                  Flexible(
+                    child: action(
+                      tr('浏览商城'),
+                      Icons.storefront_outlined,
+                      () => accountPage('marketplace'),
+                      tip: tr('使用默认浏览器打开 Minecraft 中文商城'),
+                    ),
                   ),
-                  gap(9),
-                  action(
-                    tr('浏览商城'),
-                    Icons.storefront_outlined,
-                    () => accountPage('marketplace'),
-                    tip: tr('使用默认浏览器打开 Minecraft 中文商城'),
-                  ),
-                  gap(8),
+                  if (_showSignOut) ...[
+                    gap(spacing),
+                    action(tr('退出登录'), Icons.logout_rounded, forgetMarket),
+                  ],
+                  gap(spacing),
                   square(
                     Icons.inventory_2_outlined,
                     tr('下载缓存'),
@@ -203,14 +226,14 @@ extension _Account on _HomeState {
                     fill: tile,
                     size: 36,
                   ),
-                  gap(8),
+                  gap(spacing),
                   square(
                     Icons.help_outline_rounded,
                     tr('账户与下载说明'),
                     () => message(
                       tr('账户与下载说明'),
                       tr(
-                            '登录和官网链接会在 Windows 默认浏览器中打开。请核对浏览器里选择的微软账号。断开方块仓不会退出浏览器或游戏中的账号。\n\n',
+                            '登录和商城链接会在 Windows 默认浏览器中打开。请核对浏览器里选择的微软账号。断开方块仓不会退出浏览器或游戏中的账号。\n\n',
                           ) +
                           tr(
                             '「登录微软账号」会请求独立的 Xbox 授权。请核对微软页面中的应用名称。库默认显示模组、世界和混搭包。装扮、礼包、其他内容和待核对的商品可在「其它」中查看。启用自动登录后，方块仓会按游戏目录加密保存续期凭证和清单。点「退出登录」可清除当前目录的记录。\n\n',
@@ -236,14 +259,8 @@ extension _Account on _HomeState {
     final installed = groups.list
         .where((m) => m.origin != null && !m.hidden(prefs.hidden))
         .toList();
-    final stored = shelf.restorable
-        .where((r) => !r.mod.hidden(prefs.hidden))
-        .toList();
-    final missing = shelf.missing
-        .where((m) => !prefs.hidden.contains(m.id))
-        .toList();
     final q = accountSearch.text.trim().toLowerCase();
-    final catalog = shelfTab == 3 && market.hasList
+    final catalog = inLibrary && market.hasList
         ? _accountMatches().toList()
         : const <OfferMatch>[];
     final groupSize = catalog
@@ -257,16 +274,6 @@ extension _Account on _HomeState {
               matches(m),
         )
         .toList();
-    final rows = <Object>[
-      if (shelfTab == 0) ...selected,
-      if (shelfTab == 1) ...stored.where((r) => matches(r.mod)),
-      if (shelfTab == 2)
-        ...missing.where(
-          (r) => '${r.name} ${r.id} ${r.version} ${r.worlds.join(' ')}'
-              .toLowerCase()
-              .contains(q),
-        ),
-    ];
     final total = selected.map((m) => m.bytes(sizes));
     final sum =
         selected.any((m) => m.parts.any((x) => !sizes.containsKey(x.path)))
@@ -287,42 +294,58 @@ extension _Account on _HomeState {
                   padding: EdgeInsets.fromLTRB(pad, narrow ? 10 : 15, pad, 11),
                   child: Row(
                     children: [
-                      txt(
-                        [
-                          tr('本机模组'),
-                          tr('可恢复的商店模组'),
-                          tr('缺失记录'),
-                          tr('我的库'),
-                        ][shelfTab],
-                        16,
-                        ink,
-                        bold,
-                      ),
-                      gap(10),
-                      if (shelfTab == 0)
-                        badge(sum, diamond)
-                      else if (shelfTab != 3)
-                        badge(tr("{0} 项", [rows.length]), diamond)
-                      else if (market.showingCache)
-                        badge(tr("缓存 · {0} 项", [groupSize]), peach)
-                      else if (market.connected)
-                        badge(tr("{0} 项", [groupSize]), diamond)
-                      else
-                        badge(market.loading ? tr('连接中') : tr('未连接'), peach),
-                      gap(8),
                       Expanded(
-                        child: hint(
-                          layout?.account ?? tr('尚未关联本机游戏目录'),
-                          txt(
-                            layout == null
-                                ? tr('未选择游戏目录')
-                                : tr("{0}  ·  {1} 个世界", [
-                                    layout!.title,
-                                    worlds.length,
-                                  ]),
-                            12,
-                            muted,
-                          ),
+                        child: Row(
+                          children: [
+                            Flexible(
+                              flex: 3,
+                              child: fitLabel(
+                                Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    txt(
+                                      inLibrary ? tr('商城内容') : tr('模组'),
+                                      16,
+                                      ink,
+                                      bold,
+                                    ),
+                                    gap(10),
+                                    if (!inLibrary)
+                                      badge(sum, diamond)
+                                    else if (market.showingCache)
+                                      badge(
+                                        tr("缓存 · {0} 项", [groupSize]),
+                                        peach,
+                                      )
+                                    else if (market.connected)
+                                      badge(tr("{0} 项", [groupSize]), diamond)
+                                    else
+                                      badge(
+                                        market.loading ? tr('连接中') : tr('未连接'),
+                                        peach,
+                                      ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                            gap(8),
+                            Flexible(
+                              flex: 2,
+                              child: hint(
+                                layout?.account ?? tr('尚未关联本机游戏目录'),
+                                txt(
+                                  layout == null
+                                      ? tr('未选择游戏目录')
+                                      : tr("{0}  ·  {1} 个世界", [
+                                          layout!.title,
+                                          worlds.length,
+                                        ]),
+                                  12,
+                                  muted,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                       if (errors.isNotEmpty)
@@ -333,13 +356,34 @@ extension _Account on _HomeState {
                           color: peach,
                         ),
                       action(
+                        tr('刷新'),
+                        Icons.sync_rounded,
+                        () => refreshShelf(online: true, report: true),
+                        loading: market.loading && market.hasList,
+                        quiet: true,
+                        height: 33,
+                        tip: tr('刷新本机文件、同步库并检查更新'),
+                      ),
+                      gap(4),
+                      action(
                         tr('切换目录'),
                         Icons.folder_open_outlined,
                         settings,
                         quiet: true,
                         height: 33,
                       ),
-                      square(Icons.refresh_rounded, tr('刷新本机记录'), refreshShelf),
+                      if (inLibrary &&
+                          market.hasList &&
+                          market.reauthorize) ...[
+                        gap(4),
+                        action(
+                          tr('重新登录'),
+                          Icons.login_rounded,
+                          configureMarket,
+                          height: 33,
+                          primary: true,
+                        ),
+                      ],
                     ],
                   ),
                 ),
@@ -349,13 +393,11 @@ extension _Account on _HomeState {
                     children: [
                       tabs(
                         [
-                          tr("本机已安装 {0}", [installed.length]),
-                          tr("可恢复 {0}", [stored.length]),
-                          tr("缺失记录 {0}", [missing.length]),
-                          tr('库'),
+                          tr('我的库'),
+                          tr("已安装 {0}", [installed.length]),
                         ],
-                        shelfTab,
-                        selectShelf,
+                        shelfTab.index,
+                        (i) => selectShelf(_ShelfTab.values[i]),
                       ),
                       gap(12),
                       Expanded(
@@ -369,7 +411,7 @@ extension _Account on _HomeState {
                               repaint();
                             },
                             decoration: InputDecoration(
-                              hintText: shelfTab == 3
+                              hintText: inLibrary
                                   ? tr('搜索名称、作者或 ID')
                                   : tr('搜索名称或 UUID'),
                               prefixIcon: sym(Icons.search_rounded, 18, dim),
@@ -393,43 +435,37 @@ extension _Account on _HomeState {
                     ],
                   ),
                 ),
-                if (shelfTab == 3)
+                if (inLibrary)
                   Expanded(child: cloudBody(q, catalog))
                 else ...[
                   Padding(
                     padding: EdgeInsets.fromLTRB(pad, 12, pad, 12),
                     child: Row(
                       children: [
-                        if (shelfTab == 0) ...[
-                          tabs(
-                            [
-                              tr('全部'),
-                              for (final v in ModOrigin.values)
-                                '${v.label} ${installed.where((m) => m.origin == v).length}',
-                            ],
-                            installedOrigin == null
-                                ? 0
-                                : installedOrigin!.index + 1,
-                            (i) {
-                              top(accountScroll);
-                              repaint(
-                                () => installedOrigin = i == 0
-                                    ? null
-                                    : ModOrigin.values[i - 1],
-                              );
-                            },
-                          ),
-                          gap(12),
-                        ],
+                        tabs(
+                          [
+                            tr('全部'),
+                            for (final v in ModOrigin.values)
+                              '${v.label} ${installed.where((m) => m.origin == v).length}',
+                          ],
+                          installedOrigin == null
+                              ? 0
+                              : installedOrigin!.index + 1,
+                          (i) {
+                            top(accountScroll);
+                            repaint(
+                              () => installedOrigin = i == 0
+                                  ? null
+                                  : ModOrigin.values[i - 1],
+                            );
+                          },
+                        ),
+                        gap(12),
                         sym(Icons.info_outline_rounded, 15, diamond),
                         gap(7),
                         Expanded(
                           child: txt(
-                            [
-                              tr('第三方含共享包、开发包及当前世界内的普通模组。官方购买含免费和订阅内容。'),
-                              tr('恢复回收站里的原文件，无需启动游戏。恢复后仍需游戏核验授权。'),
-                              tr('仅列出存档引用过但找不到对应版本的包，含本地模组和旧版本，不能证明已购买。'),
-                            ][shelfTab],
+                            tr('官方含免费和订阅内容。第三方含共享包、开发包及世界内的普通模组。'),
                             12,
                             muted,
                           ),
@@ -439,27 +475,13 @@ extension _Account on _HomeState {
                   ),
                   const Divider(),
                   Expanded(
-                    child: rows.isEmpty
+                    child: selected.isEmpty
                         ? empty(
-                            [
-                              Icons.inventory_2_outlined,
-                              Icons.restore_rounded,
-                              Icons.history_rounded,
-                            ][shelfTab],
-                            q.isNotEmpty
-                                ? tr('没有匹配结果')
-                                : [
-                                    tr('暂无匹配的本机模组'),
-                                    tr('没有可恢复的商店模组'),
-                                    tr('未发现缺失的包'),
-                                  ][shelfTab],
+                            Icons.inventory_2_outlined,
+                            q.isNotEmpty ? tr('没有匹配结果') : tr('暂无匹配的模组'),
                             q.isNotEmpty
                                 ? tr('请更换关键词或清空搜索。')
-                                : [
-                                    tr('试试选择「全部」，或检查隐藏列表和当前游戏目录。'),
-                                    tr('通过方块仓移入回收站的商店文件可以在此一键恢复。'),
-                                    tr('此处仅检查所选游戏目录下的世界记录。'),
-                                  ][shelfTab],
+                                : tr('试试选择「全部」，或检查隐藏列表和当前游戏目录。'),
                           )
                         : ListView.separated(
                             controller: accountScroll,
@@ -467,16 +489,10 @@ extension _Account on _HomeState {
                               horizontal: pad - 6,
                               vertical: 3,
                             ),
-                            itemCount: rows.length,
+                            itemCount: selected.length,
                             separatorBuilder: (_, _) => const Divider(),
-                            itemBuilder: (_, i) {
-                              final row = rows[i];
-                              if (row is Mod) {
-                                return modRow(row, false, account: true);
-                              }
-                              if (row is TrashItem) return restoreRow(row);
-                              return pastRow(row as PastPack);
-                            },
+                            itemBuilder: (_, i) =>
+                                modRow(selected[i], false, account: true),
                           ),
                   ),
                 ],
@@ -515,87 +531,6 @@ extension _Account on _HomeState {
           ),
         ),
       ],
-    );
-  }
-
-  Widget restoreRow(TrashItem item) {
-    final mod = item.mod;
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 14),
-      child: Row(
-        children: [
-          iconForMod(mod, 47),
-          gap(13),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                txt(mod.name, 14, ink, bold),
-                gap(5),
-                txt(
-                  [
-                    'v${mod.main.version}',
-                    for (final x in mod.parts) '${x.kind.label} ${spaceOf(x)}',
-                  ].join('   ·   '),
-                  12.5,
-                  muted,
-                ),
-              ],
-            ),
-          ),
-          gap(10),
-          action(
-            tr('一键恢复'),
-            Icons.restore_rounded,
-            () => reinstall(item),
-            primary: true,
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget pastRow(PastPack x) {
-    final c = x.kind == Kind.behavior ? copper : diamond;
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 14),
-      child: Row(
-        children: [
-          Container(
-            width: 45,
-            height: 45,
-            decoration: box(tile),
-            child: sym(Icons.history_rounded, 24, c),
-          ),
-          gap(13),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                txt(x.name, 14, ink, bold),
-                gap(5),
-                txt(
-                  '${x.kind.label}   ·   v${x.version}   ·   ${x.worlds.join('、')}',
-                  12.5,
-                  muted,
-                ),
-              ],
-            ),
-          ),
-          gap(10),
-          action(
-            tr('查看记录'),
-            Icons.info_outline_rounded,
-            () => message(
-              x.name,
-              tr(
-                "{0}  ·  v{1}\n{2}\n\n相关世界\n{3}\n\n本机找不到此版本。普通模组可以从模组库导入安装文件。商店内容需在游戏中核实授权并下载。",
-                [x.kind.label, x.version, x.id, x.worlds.join('\n')],
-              ),
-            ),
-          ),
-        ],
-      ),
     );
   }
 }

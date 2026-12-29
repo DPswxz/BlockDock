@@ -5,7 +5,7 @@ enum _OfferAction { website, game, owned, rescan, sync, retry }
 extension _OfferDownload on _HomeState {
   // 打开库时才核对未安装商品的旧链接。已安装商品的版本比较不发文件请求。
   Future<void> checkVisibleLinks() async {
-    if (!mounted || !showAccount || shelfTab != 3 || market.phase != 'done') {
+    if (!mounted || !showAccount || !inLibrary || market.phase != 'done') {
       return;
     }
     final index = OfferIndex(
@@ -21,7 +21,7 @@ extension _OfferDownload on _HomeState {
       if (!mounted ||
           library != snapshot ||
           !showAccount ||
-          shelfTab != 3 ||
+          !inLibrary ||
           market.phase != 'done' ||
           !identical(current, market.offers)) {
         return;
@@ -319,7 +319,8 @@ extension _OfferDownload on _HomeState {
                 ]),
               )
             else
-              for (final pair in plan.comparisons) _catalogVersionCard(pair),
+              for (final pair in plan.comparisons.resourcesFirst)
+                _catalogVersionCard(pair),
             if (plan.converting) ...[
               note(tr('同 ID 的第三方包将移入回收站，改用商城文件。'), color: peach),
               gap(6),

@@ -148,11 +148,21 @@ class AccountOffer {
       CatalogDelivery.read(item, version),
     );
   }
-  String get displayName => title.isNotEmpty
-      ? title
-      : id.isEmpty
-      ? tr('未命名商品')
-      : tr("商品 {0}", [id]);
+  // 同一商品有社区译名和商城译名。别名只参与展示与搜索，不影响包匹配或版本判断。
+  static const _aliases = {
+    '5f790e2c-51d8-4765-bfd0-ca52c1e0f05f': (
+      title: '更多生物群系 · Biomes O’ Plenty',
+      keywords: "更多生物群系 更多生物群落 丰盛的生物群落 biomes o' plenty biomes o’ plenty biomes o plenty biomes o'plenty",
+    ),
+  };
+  String? get alias => _aliases[id.toLowerCase()]?.title;
+  String get displayName {
+    final preferred = alias;
+    if (preferred != null) return tr(preferred);
+    if (title.isNotEmpty) return title;
+    return id.isEmpty ? tr('未命名商品') : tr("商品 {0}", [id]);
+  }
+
   String get label => tr(_label);
   String get _label => switch (type.toLowerCase()) {
     'addon' || 'behaviorpack' || 'add-on' => '附加包',
@@ -166,6 +176,7 @@ class AccountOffer {
   bool get mod => ['附加包', '资源包', '混搭包'].contains(_label);
   bool matches(String query) =>
       query.isEmpty ||
+      (_aliases[id.toLowerCase()]?.keywords.contains(query) ?? false) ||
       '$title $creator $id $type $label ${packIds.join(' ')}'
           .toLowerCase()
           .contains(query);
@@ -289,6 +300,7 @@ class OfferMatch {
 
   Mod? get _local => groups.length == 1 ? groups.single : restorable?.mod;
   String get title {
+    if (offer.alias != null) return offer.displayName;
     final m = _local;
     if (m != null &&
         m.name.isNotEmpty &&
@@ -653,6 +665,8 @@ class MarketSession extends ChangeNotifier {
     'renewing',
   ].contains(phase);
   bool get active => phase != 'idle';
+  bool get canRefreshLibrary =>
+      !loading && !reauthorize && (connected || renewable);
   bool get hasList => updated != null;
   bool get showingCache => hasList && phase != 'done';
   bool get reauthorize =>

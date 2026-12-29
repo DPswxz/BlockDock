@@ -28,8 +28,8 @@ enum Kind {
 
 // 来源按实际安装目录判断。同一 UUID 的导入副本仍属于第三方。
 enum ModOrigin {
-  thirdParty('第三方'),
-  marketplace('官方购买');
+  marketplace('官方'),
+  thirdParty('第三方');
 
   const ModOrigin(this._label);
   String get label => tr(_label);

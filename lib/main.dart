@@ -255,7 +255,8 @@ class _HomeState extends State<Home> {
   final accountSearch = TextEditingController();
   final accountScroll = ScrollController();
   bool showAccount = false;
-  int shelfTab = 0;
+  _ShelfTab shelfTab = _ShelfTab.library;
+  bool get inLibrary => shelfTab == _ShelfTab.library;
   ModOrigin? installedOrigin;
   AccountFilter offerFilter = AccountFilter.mods;
   final market = MarketSession();
@@ -274,6 +275,12 @@ class _HomeState extends State<Home> {
         layout == target &&
         ModalRoute.of(context)?.isCurrent == true;
     if (target == null || !ready()) return;
+    // 在游戏或浏览器购入商品后，商城目录没有写入新文件也需要刷新库。
+    if (showAccount && inLibrary && market.canRefreshLibrary) {
+      _checkAfterGame = false;
+      await refreshShelf(online: true);
+      return;
+    }
     if (!_checkAfterGame) {
       if (target.store == null) return;
       final current = await _compute(storeStamp, target.store);
@@ -288,7 +295,7 @@ class _HomeState extends State<Home> {
     if (mounted) checkVisibleLinks();
   }
 
-  bool _checkingUpdates = false;
+  bool _reportUpdates = false;
   // 同步完成时商品实例会更新，链接检查结果只属于当前账户的本次同步。
   final _linkChecks = <AccountOffer, int>{};
   // 只有用户主动选择使用浏览器登录，才对这次设备代码请求打开一次网页。
@@ -298,7 +305,7 @@ class _HomeState extends State<Home> {
       _openVerification = false;
       if (mounted &&
           showAccount &&
-          shelfTab == 3 &&
+          inLibrary &&
           market.phase == 'prompt' &&
           market.verificationAddress.isNotEmpty &&
           ModalRoute.of(context)?.isCurrent == true) {
@@ -307,17 +314,11 @@ class _HomeState extends State<Home> {
     }
     _linkChecks.removeWhere((item, _) => !market.offers.contains(item));
     repaint();
-    // 同步可能经过多次轮询。只在用户主动检查且取得最终清单后提示结果。
-    if (_checkingUpdates && !market.loading) {
-      _checkingUpdates = false;
-      if (market.phase == 'done' && showAccount && shelfTab == 3) {
-        reportUpdates();
-      }
-    }
     if (market.phase == 'done') checkVisibleLinks();
   }
 
   Shelf shelf = Shelf.empty;
+  Kind orderKind = Kind.resource;
   final orderScroll = ScrollController();
   final libraryScroll = ScrollController();
   Preferences prefs = Preferences(Preferences.defaultHome);
@@ -441,12 +442,7 @@ class _HomeState extends State<Home> {
       throw Problem(tr('世界文件已变更。请先将当前调整保存为预设，再刷新。'));
     }
     final index = showAccount && data.layout != null
-        ? await _compute(_readShelf, (
-            data.layout!,
-            prefs,
-            data.worlds,
-            data.lib,
-          ))
+        ? await _compute(_readShelf, (data.layout!, prefs, data.lib))
         : Shelf.empty;
     if (!mounted) return;
     if (data.layout?.account != layout?.account) {

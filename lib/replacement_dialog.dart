@@ -75,7 +75,7 @@ Widget _review(InstallBatch batch, {String? product, bool finalStep = false}) {
         note(tr('以下版本号来自包内的 manifest.json。商品名称中的数字可能不同。')),
         gap(12),
       ],
-      for (final pack in batch.incoming)
+      for (final pack in batch.incoming.resourcesFirst)
         _comparison(
           pack,
           batch.old[pack.id],

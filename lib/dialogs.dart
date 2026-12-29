@@ -303,7 +303,7 @@ extension _Dialogs on _HomeState {
                 note(x.description),
                 gap(12),
               ],
-              for (final part in mod.parts)
+              for (final part in mod.parts.resourcesFirst)
                 Container(
                   margin: const EdgeInsets.only(bottom: 8),
                   padding: const EdgeInsets.all(10),

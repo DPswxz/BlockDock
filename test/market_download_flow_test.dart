@@ -142,7 +142,7 @@ void main() {
     }
 
     Future<void> refresh() async {
-      await tester.tap(find.byTooltip('检查更新'));
+      await tester.tap(find.byTooltip('刷新本机文件、同步库并检查更新'));
       await tester.pump();
       await waitFor('更新');
     }
@@ -278,14 +278,23 @@ void main() {
     await tap('其它');
     expect(find.textContaining('附加测试包'), findsNothing);
     await tap('模组');
+    tester.view.physicalSize = const Size(880, 540);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
     await tap('简体中文');
     await tap('日本語');
     await tester.pumpAndSettle();
     expect(find.text('マイライブラリ'), findsNWidgets(2));
+    expect(find.text('再読み込み').hitTestable(), findsOneWidget);
+    expect(find.text('ログアウト').hitTestable(), findsOneWidget);
+    expect(tester.takeException(), isNull);
     await tap('日本語');
     await tap('English');
     await tester.pumpAndSettle();
     expect(find.text('My Library'), findsNWidgets(2));
+    expect(find.text('Refresh').hitTestable(), findsOneWidget);
+    expect(find.text('Sign out').hitTestable(), findsOneWidget);
+    expect(tester.takeException(), isNull);
     expect(downloads, hasLength(3));
     await tester.pumpWidget(const SizedBox());
   });

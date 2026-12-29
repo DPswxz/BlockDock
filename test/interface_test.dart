@@ -54,26 +54,57 @@ void main() {
       await tester.pump(const Duration(milliseconds: 100));
     }
     expect(find.text('测试存档'), findsNWidgets(2));
+    for (final size in [const Size(880, 540), const Size(1360, 870)]) {
+      tester.view.physicalSize = size;
+      await tester.pumpAndSettle();
+      final resourceCount = tester.getRect(find.text('0 资源包'));
+      final behaviorCount = tester.getRect(find.text('0 行为包'));
+      expect(resourceCount.right, lessThan(behaviorCount.left));
+      expect(resourceCount.top, behaviorCount.top);
+      final resources = tester.getRect(find.byTooltip('按资源包顺序显示'));
+      final behaviors = tester.getRect(find.byTooltip('按行为包顺序显示'));
+      expect(resources.right, lessThan(behaviors.left));
+      expect(resources.top, behaviors.top);
+      expect(
+        resources.left,
+        greaterThan(tester.getCenter(find.text('安装模组')).dx),
+      );
+      final menu = find.byTooltip('更多安装方式');
+      final header = find.ancestor(of: menu, matching: find.byType(Row)).first;
+      expect(
+        tester.getRect(menu).right,
+        closeTo(tester.getRect(header).right, 0.1),
+      );
+      expect(
+        tester.getCenter(find.text('安装模组')).dx,
+        lessThan(tester.getCenter(menu).dx),
+      );
+    }
     Future<void> press(Finder f) async {
       await tester.tap(f.first);
       await tester.pumpAndSettle();
     }
 
     Future<void> tap(String label) => press(find.text(label));
-    await tester.tap(find.text('账户与商店'));
-    await tester.pump();
-    for (
-      var i = 0;
-      i < 120 && find.text('检查商店下载与世界历史').evaluate().isNotEmpty;
-      i++
-    ) {
-      await tester.runAsync(
-        () => Future.delayed(const Duration(milliseconds: 80)),
-      );
-      await tester.pump(const Duration(milliseconds: 100));
+    Future<void> waitForShelf() async {
+      await tester.pump();
+      for (
+        var i = 0;
+        i < 120 && find.text('刷新模组列表').evaluate().isNotEmpty;
+        i++
+      ) {
+        await tester.runAsync(
+          () => Future.delayed(const Duration(milliseconds: 80)),
+        );
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      await tester.pumpAndSettle();
     }
-    await tester.pumpAndSettle();
-    expect(find.text('账户官网'), findsOneWidget);
+
+    await tester.tap(find.text('账户与商店'));
+    await waitForShelf();
+    expect(find.text('账户官网'), findsNothing);
+    expect(find.text('退出登录'), findsNothing);
     expect(find.text('查看已拥有'), findsNothing);
     const channel = MethodChannel('blockdock/windows');
     final calls = <MethodCall>[];
@@ -141,13 +172,13 @@ void main() {
         null,
       ),
     );
-    await tap('账户官网');
     await tap('浏览商城');
     expect(find.byTooltip('清除网页登录数据'), findsNothing);
-    expect(calls, hasLength(2));
-    expect(calls.map((x) => x.method), everyElement('openBrowser'));
-    expect(calls.map((x) => x.arguments), ['microsoft', 'marketplace']);
-    await tap('库');
+    expect(calls.single.method, 'openBrowser');
+    expect(calls.single.arguments, 'marketplace');
+    expect(find.text('我的库'), findsOneWidget);
+    expect(find.textContaining('可恢复'), findsNothing);
+    expect(find.textContaining('缺失记录'), findsNothing);
     expect(find.text('配置并登录'), findsOneWidget);
     await tap('配置并登录');
     expect(find.text('应用 ID 从哪里获取？'), findsOneWidget);
@@ -175,7 +206,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('模拟云端附加包'), findsOneWidget);
     expect(find.text('我的库'), findsNWidgets(2));
-    expect(find.text('库'), findsOneWidget);
+    expect(find.text('库'), findsNothing);
     expect(find.textContaining('权益'), findsNothing);
     expect(find.text('全部'), findsNothing);
     expect(find.text('待核对'), findsNothing);
@@ -196,8 +227,13 @@ void main() {
     expect(find.text('模拟云端附加包'), findsOneWidget);
     expect(find.text('版本缺失模组'), findsNothing);
     await tap('其它');
-    await tap('缺失记录 0');
-    await tap('库');
+    await tap('已安装 2');
+    await tester.tap(find.text('我的库').last);
+    await waitForShelf();
+    expect(
+      calls.where((c) => c.method == 'marketplace' && c.arguments[0] == 'sync'),
+      hasLength(1),
+    );
     expect(find.text('模拟云端附加包'), findsOneWidget);
     expect(find.text('模拟装扮'), findsNothing);
     await tap('模组');
@@ -219,7 +255,12 @@ void main() {
     tester.view.physicalSize = const Size(1360, 870);
     await tester.pumpAndSettle();
     await tap('退出登录');
+    await tap('取消');
+    expect(find.text('退出登录'), findsOneWidget);
+    expect(calls.last.method, 'offerGame');
+    await tap('退出登录');
     await tap('退出并清除');
+    expect(find.text('退出登录'), findsNothing);
     expect(find.text('模拟云端附加包'), findsNothing);
     expect(calls.last.arguments[0], 'logout');
     await tap('配置并登录');
@@ -232,9 +273,9 @@ void main() {
     await tap('打开 Xbox 官网');
     expect(calls.last.method, 'openBrowser');
     expect(calls.last.arguments, 'xbox');
-    await tap('可恢复 0');
-    expect(find.text('没有可恢复的商店模组'), findsOneWidget);
-    await tap('缺失记录 0');
+    await tap('已安装 2');
+    expect(find.text('A 农场'), findsOneWidget);
+    expect(find.text('C 整理'), findsOneWidget);
     await tap('返回模组库');
     await tap('全部');
     await press(find.byTooltip('设置分类'));
@@ -242,10 +283,27 @@ void main() {
     expect(Preferences.load(prefs.home).categories[bp], '工具与装备');
     await tap('启用');
     expect(find.text('已启用'), findsNWidgets(2));
+    final resourceText = find.textContaining('资源包 ');
+    final sizes = find
+        .ancestor(of: resourceText, matching: find.byType(Row))
+        .first;
+    final resourceSize = tester.getRect(resourceText);
+    final behaviorSize = tester.getRect(
+      find.descendant(of: sizes, matching: find.textContaining('行为包 ')),
+    );
+    expect(resourceSize.right, lessThan(behaviorSize.left));
+    expect(resourceSize.top, closeTo(behaviorSize.top, 0.1));
     await tap('A 农场');
+    expect(
+      tester.getCenter(find.byTooltip('打开资源包目录')).dy,
+      lessThan(tester.getCenter(find.byTooltip('打开行为包目录')).dy),
+    );
     await tap('模型二');
     await tap('确定');
     await tap('启用');
+    expect(find.byTooltip('下移'), findsOneWidget);
+    await press(find.byTooltip('按行为包顺序显示'));
+    expect(find.byTooltip('下移'), findsNWidgets(2));
     await press(find.byTooltip('下移'));
     await tap('存为预设');
     await tester.enterText(find.byType(TextField).last, '农场配置');
@@ -278,6 +336,114 @@ void main() {
     await tap('备份与回收站');
     await tap('完整存档');
     expect(find.text('备份当前世界'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('载入顺序按类别独立拖动，移出时同时停用配套包并保留文件', (tester) async {
+    final dir = Directory.systemTemp.createTempSync('blockdock-order-');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final root = p.join(dir.path, 'com.mojang');
+    final path = p.join(root, 'minecraftWorlds', 'abc');
+    Directory(path).createSync(recursive: true);
+    File(p.join(path, 'level.dat')).writeAsStringSync('fixture');
+    File(p.join(path, 'levelname.txt')).writeAsStringSync('排序测试');
+    final config = StackSet();
+    final files = <File>[];
+    for (final (i, label) in ['甲', '乙', '丙'].indexed) {
+      String id(int x) => 'aaaaaaaa-0000-0000-0000-00000000000$x';
+      for (final k in Kind.values) {
+        final index = 2 * i + k.index;
+        final data = manifest(
+          id(index),
+          k == Kind.resource,
+          dep: id(index ^ 1),
+        );
+        data['header']['name'] = label;
+        final file = File(p.join(root, k.folder, id(index), 'manifest.json'));
+        saveJson(file.path, data);
+        files.add(file);
+        config[k].add(Ref({'pack_id': id(index), 'version': '1.0.3'}));
+      }
+    }
+    config.move(Kind.behavior, 0, 2);
+    for (final k in Kind.values) {
+      saveJson(p.join(path, k.file), config.encode(k));
+    }
+    final prefs = Preferences(p.join(dir.path, 'settings'))
+      ..account = root
+      ..world = path
+      ..save();
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1360, 870);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(BlockDock(dataHome: prefs.home));
+    for (var i = 0; i < 90 && find.text('排序测试').evaluate().isEmpty; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 60)),
+      );
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    final list = find.byType(ReorderableListView);
+    Finder inside(Finder item) => find.descendant(of: list, matching: item);
+    Future<void> press(Finder f) async {
+      await tester.tap(f);
+      await tester.pumpAndSettle();
+    }
+
+    void checkOrder(String expected) {
+      final names = inside(
+        find.byWidgetPredicate(
+          (widget) => widget is Text && ['甲', '乙', '丙'].contains(widget.data),
+        ),
+      );
+      expect(
+        tester.widgetList<Text>(names).map((t) => t.data).join(),
+        expected,
+      );
+    }
+
+    await tester.pumpAndSettle();
+    for (final old in ['拖动整套排序', '双包联动', '顺序不同', '一键对齐']) {
+      expect(find.textContaining(old), findsNothing);
+    }
+    checkOrder('甲乙丙');
+    expect(
+      tester.getRect(find.text('3 资源包')).right,
+      lessThan(tester.getRect(find.text('3 行为包')).left),
+    );
+    final resources = find.byTooltip('按资源包顺序显示');
+    final behaviors = find.byTooltip('按行为包顺序显示');
+    await press(behaviors);
+    checkOrder('乙丙甲');
+    expect(find.text('撤销'), findsNothing);
+    await press(resources);
+    await press(inside(find.byTooltip('下移')).first);
+    checkOrder('乙甲丙');
+    await press(behaviors);
+    checkOrder('乙丙甲');
+    final handle = inside(find.byType(ReorderableDragStartListener)).first;
+    final drag = await tester.startGesture(tester.getCenter(handle));
+    await tester.pump();
+    await drag.moveBy(const Offset(0, 24));
+    await tester.pump();
+    await drag.moveBy(const Offset(0, 112));
+    await tester.pump(const Duration(milliseconds: 350));
+    await drag.up();
+    await tester.pumpAndSettle();
+    checkOrder('丙甲乙');
+    await press(resources);
+    checkOrder('乙甲丙');
+    await press(inside(find.byTooltip('整套停用')).first);
+    checkOrder('甲丙');
+    await press(behaviors);
+    checkOrder('丙甲');
+    await press(find.text('撤销'));
+    checkOrder('乙丙甲');
+    await press(resources);
+    checkOrder('甲乙丙');
+    expect(World.read(path).config.same(config), isTrue);
+    expect(files.every((f) => f.existsSync()), isTrue);
     await tester.pumpWidget(const SizedBox());
   });
 }

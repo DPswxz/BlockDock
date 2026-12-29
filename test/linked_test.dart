@@ -25,7 +25,7 @@ Pack make(String id, Kind k, {String? other}) => Pack(
 );
 
 void main() {
-  test('双向、单向配对、资源独立项、拖动同步两列且保留子包', () {
+  test('资源包与行为包分别排序，保留子包和隐藏位置，仅移出时同时停用配套包', () {
     final a = make(bp, Kind.behavior, other: rp),
         ar = make(rp, Kind.resource, other: bp);
     final b = make(third, Kind.behavior, other: rb),
@@ -41,18 +41,49 @@ void main() {
     list[Kind.behavior].addAll([a.ref, b.ref]);
     list[Kind.resource].addAll([br.ref, z.ref, ar.ref.withSub('night')]);
     final before = list.copy();
-    expect(mods.diverged(list), isTrue);
+    final resourceOrder = mods.visibleOrder(list, Kind.resource, {});
+    expect(resourceOrder.map((row) => row.mod.key), [
+      mods.of(b).key,
+      mods.of(z).key,
+      mods.of(a).key,
+    ]);
+    expect(mods.visibleOrder(list, Kind.behavior, {}).length, 2);
+    expect(
+      mods.visibleOrder(list, Kind.resource, {solo}).map((row) => row.index),
+      [0, 2],
+    );
     expect(list.same(before), isTrue);
-    mods.project(list, mods.ordered(list));
-    expect(mods.diverged(list), isFalse);
-    expect(list[Kind.resource].map((r) => r.id), [solo, rp, rb]);
-    mods.reorder(list, 0, 1, {solo});
+
+    mods.reorder(list, Kind.resource, 0, 1, {solo});
+    expect(list[Kind.resource].map((r) => r.id), [rp, solo, rb]);
+    expect(list[Kind.resource].first.sub, 'night');
+    expect(list.encode(Kind.behavior), before.encode(Kind.behavior));
+    final resourceSnapshot = list.encode(Kind.resource);
+    mods.reorder(list, Kind.behavior, 0, 1, {});
     expect(list[Kind.behavior].map((r) => r.id), [third, bp]);
-    expect(list[Kind.resource].map((r) => r.id), [solo, rb, rp]);
-    expect(list[Kind.resource].last.sub, 'night');
-    final after = mods.disable(list, mods.of(a));
-    expect(after.length, 3);
-    expect(after[Kind.resource].map((r) => r.id), [solo, rb]);
+    expect(list.encode(Kind.resource), resourceSnapshot);
+    final preset = StackSet.parse(jsonDecode(jsonEncode(list)));
+    expect(preset.same(list), isTrue);
+    mods.reorder(preset, Kind.resource, 2, 0, {});
+    expect(preset[Kind.resource].map((r) => r.id), [rb, rp, solo]);
+    expect(preset.encode(Kind.behavior), list.encode(Kind.behavior));
+    for (final part in [a, ar]) {
+      final after = mods.disable(list, mods.of(part));
+      expect(after[Kind.behavior].map((r) => r.id), [third]);
+      expect(after[Kind.resource].map((r) => r.id), [solo, rb]);
+    }
+  });
+
+  test('补齐缺失的行为包时保留资源包的位置和子包', () {
+    final a = make(bp, Kind.behavior, other: rp);
+    final ar = make(rp, Kind.resource);
+    final z = make(solo, Kind.resource);
+    final mods = Mods(Library([a, ar, z], {}, []));
+    final partial = StackSet();
+    partial[Kind.resource].addAll([z.ref, ar.ref.withSub('night')]);
+    final next = mods.enable(partial, [mods.of(a)]);
+    expect(next[Kind.behavior].single.id, bp);
+    expect(next.encode(Kind.resource), partial.encode(Kind.resource));
   });
 
   test('名称相似及多模组共享依赖不会导致误合并', () {

@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:bedrock_manager/main.dart';
+import 'package:bedrock_manager/widgets.dart' show Tap;
 import 'package:bedrock_manager/model.dart';
 import 'package:bedrock_manager/storage.dart';
 import 'package:bedrock_manager/installer.dart';
@@ -55,6 +56,8 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     var syncs = 0;
+    var purchased = false;
+    var offline = false;
     var catalogVersion = '1.0.3';
     const fourth = '55555555-5555-5555-5555-555555555555';
     const c = MethodChannel('blockdock/windows');
@@ -65,6 +68,14 @@ void main() {
       if (call.method == 'marketplace') {
         if (call.arguments.first == 'sync') {
           syncs++;
+          if (offline) {
+            return jsonEncode({
+              'phase': 'error',
+              'stage': 'inventory',
+              'connected': true,
+              'message': '离线测试',
+            });
+          }
           return jsonEncode({'phase': 'inventory'});
         }
         return jsonEncode({
@@ -75,6 +86,13 @@ void main() {
           'name': '模拟账户',
           'cachedAt': 1,
           'purchases': [
+            if (purchased)
+              {
+                'id': '5f790e2c-51d8-4765-bfd0-ca52c1e0f05f',
+                'name': '丰盛的生物群落',
+                'type': 'addon',
+                'packIds': ['77777777-7777-7777-7777-777777777777'],
+              },
             {
               'id': third,
               'type': 'addon',
@@ -160,6 +178,10 @@ void main() {
       BlockDock(dataHome: prefs.home, contentLength: (_) async => null),
     );
     await waitFor('Sample Furniture');
+    expect(
+      tester.getCenter(find.text('官方')).dx,
+      lessThan(tester.getCenter(find.text('第三方').first).dx),
+    );
     await tap('第三方');
     expect(find.text('Farming Add-On'), findsOneWidget);
     expect(find.text('第三方 · 世界内'), findsOneWidget);
@@ -169,29 +191,54 @@ void main() {
     tester.view.physicalSize = const Size(1240, 780);
     await tester.pumpAndSettle();
     expect(find.text('商城木桌'), findsNothing);
-    await tap('官方购买');
+    await tap('官方');
     expect(find.text('Farming Add-On'), findsNothing);
     expect(find.text('商城木桌'), findsOneWidget);
     expect(find.text('Sample Furniture'), findsNothing);
     await tap('账户与商店');
-    for (
-      var i = 0;
-      i < 110 && find.text('检查商店下载与世界历史').evaluate().isNotEmpty;
-      i++
-    ) {
+    for (var i = 0; i < 110 && find.text('刷新模组列表').evaluate().isNotEmpty; i++) {
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 70)),
       );
       await tester.pump(const Duration(milliseconds: 100));
     }
     await waitFor('下载并安装');
+    expect(syncs, 1);
+    const refreshTip = '刷新本机文件、同步库并检查更新';
+    expect(find.byTooltip('刷新本机记录'), findsNothing);
+    expect(find.byTooltip('检查更新'), findsNothing);
+    expect(find.text('账户官网'), findsNothing);
+    Finder button(String text) =>
+        find.ancestor(of: find.text(text), matching: find.byType(Tap)).first;
+    void checkPair(String left, String right) {
+      final first = button(left);
+      final second = button(right);
+      final a = tester.getRect(first);
+      final b = tester.getRect(second);
+      expect(a.right, lessThan(b.left));
+      expect(b.left - a.right, lessThanOrEqualTo(10));
+      expect(a.top, closeTo(b.top, 0.1));
+      expect(a.height, b.height);
+      expect(tester.widget<Tap>(first).fill, tester.widget<Tap>(second).fill);
+      expect(
+        tester.widget<Tap>(first).padding,
+        tester.widget<Tap>(second).padding,
+      );
+    }
+
+    checkPair('刷新', '切换目录');
+    checkPair('浏览商城', '退出登录');
+    expect(
+      tester.getCenter(button('刷新')).dy,
+      greaterThan(tester.getCenter(button('浏览商城')).dy),
+    );
     expect(find.text('本机详情'), findsNWidgets(2));
     for (final badge in ['第三方已装', '商城已装', '本机未找到', '检查更新', '更新', '下载方式']) {
       expect(find.text(badge), findsNothing);
     }
     expect(find.textContaining('版本相同'), findsNothing);
     expect(find.textContaining('可更新 '), findsNothing);
-    expect(find.byTooltip('检查更新'), findsOneWidget);
+    expect(find.byTooltip(refreshTip), findsOneWidget);
     await tap('本机详情');
     await tap('版本与重装');
     await waitFor('确认下载并覆盖');
@@ -200,13 +247,13 @@ void main() {
     await idle();
 
     Future<void> checkUpdates() async {
-      await tester.tap(find.byTooltip('检查更新'));
+      await tester.tap(find.text('刷新'));
       await tester.pump();
       await idle();
     }
 
     await checkUpdates();
-    expect(syncs, 1);
+    expect(syncs, 2);
     expect(find.text('未发现可用更新'), findsOneWidget);
     expect(find.text('更新'), findsNothing);
     // 在账户页保持打开时，由外部更改模拟的商城包，检查刷新会重新读本机清单。
@@ -217,7 +264,7 @@ void main() {
     );
     catalogVersion = '1.0.11';
     await checkUpdates();
-    expect(syncs, 2);
+    expect(syncs, 3);
     expect(find.textContaining('本机 v1.0.4'), findsOneWidget);
     expect(find.text('下载方式'), findsNothing);
     expect(find.text('发现 1 项更新'), findsOneWidget);
@@ -247,13 +294,62 @@ void main() {
       layout.scan(null, includeStore: false).packs.map((p) => p.version),
       everyElement('1.0.3'),
     );
-    await tap('本机已安装 3');
+    // 游戏文件没有变化时，重新进入库仍能看到新购商品和已安装包的更新。
+    await tap('已安装 3');
+    checkPair('浏览商城', '退出登录');
+    checkPair('刷新', '切换目录');
+    purchased = true;
+    await tester.tap(find.text('我的库').last);
+    await tester.pump();
+    await idle();
+    expect(syncs, 4);
+    expect(find.text('更多生物群系 · Biomes O’ Plenty'), findsOneWidget);
+    expect(find.text('可更新 1'), findsOneWidget);
+    expect(find.text('更新'), findsOneWidget);
+    final search = find.byType(TextField);
+    for (final name in ['更多生物群系', '丰盛的生物群落', "Biomes O' Plenty"]) {
+      await tester.enterText(search, name);
+      await tester.pump();
+      expect(find.text('更多生物群系 · Biomes O’ Plenty'), findsOneWidget);
+    }
+    await tap('我的库');
+    await idle();
+    expect(syncs, 5);
+    expect(find.text('更新'), findsOneWidget);
+    offline = true;
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+    await idle();
+    expect(syncs, 6);
+    expect(find.textContaining('离线测试'), findsOneWidget);
+    expect(find.text('更多生物群系 · Biomes O’ Plenty'), findsOneWidget);
+    offline = false;
+    await checkUpdates();
+    expect(syncs, 7);
+    expect(find.textContaining('离线测试'), findsNothing);
+    expect(
+      tester.getRect(find.text('我的库').last).right,
+      lessThan(tester.getRect(find.text('已安装 3')).left),
+    );
+    await tap('已安装 3');
+    for (final old in ['本机已安装', '可恢复', '缺失记录', '官方购买']) {
+      expect(find.textContaining(old), findsNothing);
+    }
+    expect(
+      tester.getRect(find.text('全部')).right,
+      lessThan(tester.getRect(find.text('官方 1')).left),
+    );
+    expect(
+      tester.getRect(find.text('官方 1')).right,
+      lessThan(tester.getRect(find.text('第三方 2')).left),
+    );
     await tap('第三方 2');
     expect(find.text('Farming Add-On'), findsOneWidget);
     expect(find.text('第三方 · 世界内'), findsOneWidget);
     expect(find.text('Sample Furniture'), findsOneWidget);
     expect(find.text('商城木桌'), findsNothing);
-    await tap('官方购买 1');
+    await tap('官方 1');
     expect(find.text('Farming Add-On'), findsNothing);
     expect(find.text('商城木桌'), findsOneWidget);
     tester.view.physicalSize = const Size(880, 540);

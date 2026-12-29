@@ -1,15 +1,22 @@
 part of 'main.dart';
 
 extension _CloudView on _HomeState {
-  void selectShelf(int value) {
+  void selectShelf(_ShelfTab value) {
+    _showShelf(value);
+    if (inLibrary && market.canRefreshLibrary) {
+      unawaited(refreshShelf(online: true));
+    }
+  }
+
+  void _showShelf(_ShelfTab value) {
     top(accountScroll);
     repaint(() {
       shelfTab = value;
+      _reportUpdates = false;
       installedOrigin = null;
       accountSearch.clear();
       offerFilter = AccountFilter.mods;
     });
-    checkVisibleLinks();
   }
 
   Future<void> forgetMarket() async {
@@ -166,7 +173,7 @@ extension _CloudView on _HomeState {
       ),
     );
     if (ok != true || !mounted) return;
-    selectShelf(3);
+    _showShelf(_ShelfTab.library);
     if (!advanced) {
       if (market.loading || !_directLogin) return;
       _openVerification = true;
@@ -284,26 +291,20 @@ extension _CloudView on _HomeState {
                           Icons.open_in_new,
                           () => accountPage('xbox'),
                         ),
-                      if (market.loading)
-                        market.saved
-                            ? action(
-                                tr('退出登录'),
-                                Icons.logout_rounded,
-                                forgetMarket,
-                              )
-                            : action(
-                                tr('取消登录'),
-                                Icons.close_rounded,
-                                () => market.logout(forget: false),
-                              )
-                      else if (market.connected || market.renewable) ...[
+                      if (market.loading) ...[
+                        if (!_showSignOut)
+                          action(
+                            tr('取消登录'),
+                            Icons.close_rounded,
+                            () => market.logout(forget: false),
+                          ),
+                      ] else if (market.connected || market.renewable) ...[
                         action(
                           tr('重新同步'),
                           Icons.sync,
                           market.refresh,
                           primary: true,
                         ),
-                        action(tr('退出登录'), Icons.logout_rounded, forgetMarket),
                       ] else ...[
                         if (market.saved || market.failureStage == 'vault')
                           action(
@@ -333,32 +334,6 @@ extension _CloudView on _HomeState {
     );
   }
 
-  Future<void> _checkUpdates() async {
-    if (market.loading || busy != null) return;
-    await work(tr('正在核对本机版本'), () async {
-      final key = layout?.key;
-      await refresh(keep: true);
-      if (!mounted ||
-          layout?.key != key ||
-          market.loading ||
-          !market.hasList ||
-          market.reauthorize) {
-        return;
-      }
-      _checkingUpdates = true;
-      await market.refresh();
-    });
-  }
-
-  void reportUpdates() {
-    var count = 0;
-    for (final match in _accountMatches()) {
-      if (AccountFilter.updates.accepts(match)) count++;
-    }
-    final result = count > 0 ? tr("发现 {0} 项更新", [count]) : tr('未发现可用更新');
-    flash(result);
-  }
-
   Iterable<OfferMatch> _accountMatches() {
     final index = OfferIndex(
       groups.list,
@@ -384,7 +359,7 @@ extension _CloudView on _HomeState {
     final notice = market.error.isNotEmpty
         ? tr("当前显示缓存。{0}", [nativeText(market.error)])
         : market.loading
-        ? _checkingUpdates
+        ? _reportUpdates
               ? tr('正在检查更新…')
               : tr('正在同步库…')
         : nativeText(market.notice);
@@ -405,42 +380,26 @@ extension _CloudView on _HomeState {
                 filters.indexOf(offerFilter),
                 (i) {
                   top(accountScroll);
-                  repaint(() => offerFilter = filters[i]);
+                  repaint(() {
+                    offerFilter = filters[i];
+                    _reportUpdates = false;
+                  });
                 },
               ),
               gap(9),
-              if (offerFilter == AccountFilter.updates)
+              // 手动检查的结果留在筛选栏，避免在小窗口遮住底部操作按钮。
+              if (_reportUpdates && market.phase == 'done' && q.isEmpty)
+                Expanded(
+                  child: txt(
+                    updates > 0 ? tr("发现 {0} 项更新", [updates]) : tr('未发现可用更新'),
+                    12,
+                    diamond,
+                  ),
+                )
+              else if (offerFilter == AccountFilter.updates)
                 const Spacer()
               else
                 Expanded(child: txt(tr("{0} 项", [rows.length]), 12, muted)),
-              if (market.loading)
-                const SizedBox.square(
-                  dimension: 18,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              else if (market.reauthorize)
-                action(
-                  tr('重新登录'),
-                  Icons.login_rounded,
-                  configureMarket,
-                  height: 32,
-                  primary: true,
-                )
-              else
-                square(
-                  Icons.sync_rounded,
-                  tr('检查更新'),
-                  _checkUpdates,
-                  color: diamond,
-                ),
-              gap(6),
-              action(
-                tr('退出登录'),
-                Icons.logout_rounded,
-                forgetMarket,
-                height: 32,
-                quiet: true,
-              ),
             ],
           ),
         ),
@@ -547,13 +506,13 @@ extension _CloudView on _HomeState {
         if (o.packIds.isNotEmpty) tr("\n模组包 ID\n{0}", [o.packIds.join("\n")]),
         for (final mod in match.groups) ...[
           '\n${mod.name} · ${mod.location}',
-          for (final part in mod.parts)
+          for (final part in mod.parts.resourcesFirst)
             tr("{0}  ·  当前版本 v{1}", [part.kind.label, part.version]),
         ],
         if (match.comparisons.isNotEmpty &&
             (o.versions.isNotEmpty || match.groups.isNotEmpty)) ...[
           tr("\n版本对比{0}", [market.showingCache ? tr("（上次同步）") : ""]),
-          for (final pair in match.comparisons)
+          for (final pair in match.comparisons.resourcesFirst)
             tr("{0}  ·  本机 {1}  →  商城 {2}", [
               pair.kind?.label ?? pair.id,
               pair.local ?? tr("未匹配"),
