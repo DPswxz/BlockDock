@@ -122,7 +122,10 @@ class SharePlan {
         final folder = p.join(root, kind.folder);
         checkUnder(base, folder);
         for (final dir in dirs(folder)) {
-          final manifest = p.join(dir.path, 'manifest.json');
+          final path = source == Source.template
+              ? templateManifestFolder(dir.path)
+              : dir.path;
+          final manifest = p.join(path, 'manifest.json');
           if (!File(manifest).existsSync()) continue;
           checkUnder(base, manifest);
           String id;
@@ -141,12 +144,10 @@ class SharePlan {
       }
     }
 
-    final store = layout.store;
-    if (store != null) {
-      final templates = p.join(store, 'world_templates');
-      checkUnder(store, templates);
+    for (final (root, templates) in layout.templateFolders) {
+      checkUnder(root, templates);
       for (final d in dirs(templates)) {
-        collect(store, d.path, Source.template);
+        collect(root, templateManifestFolder(d.path), Source.template);
       }
     }
     checkUnder(layout.account, layout.worlds);

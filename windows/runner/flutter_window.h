@@ -10,6 +10,7 @@
 const wchar_t* BlockDockTitle(const std::string& code);
 
 #include "win32_window.h"
+#include "file_drop_target.h"
 
 // A window that does nothing but host a Flutter view.
 class FlutterWindow : public Win32Window {
@@ -31,6 +32,9 @@ class FlutterWindow : public Win32Window {
 
   // The Flutter instance hosted by this window.
   std::unique_ptr<flutter::FlutterViewController> flutter_controller_;
+  Microsoft::WRL::ComPtr<blockdock::FileDropTarget> drop_target_;
+  void RevokeDropTarget();
+  void SubmitFiles(const blockdock::FilePaths& paths);
 };
 
 #endif  // RUNNER_FLUTTER_WINDOW_H_

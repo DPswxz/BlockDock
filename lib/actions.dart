@@ -102,6 +102,16 @@ extension _Actions on _HomeState {
     ),
   );
 
+  Future<void> launchGame() async {
+    if (busy != null) return;
+    try {
+      if (widget.openGame()) return;
+    } catch (_) {
+      // ShellExecuteW 加载失败与系统拒绝启动使用同一条本地化提示。
+    }
+    await message(tr('打开游戏'), tr('无法启动基岩版，请检查 Minecraft 安装和协议关联。'));
+  }
+
   Future<void> open(String dir) async {
     try {
       if (!Directory(dir).existsSync()) throw Problem(tr("目录不存在。\n{0}", [dir]));

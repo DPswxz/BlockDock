@@ -74,6 +74,61 @@ Widget hint(String message, Widget child) => Tooltip(
   child: child,
 );
 
+Widget fileDropOverlay(bool valid, {required bool playing}) {
+  final color = valid ? accent : red;
+  return IgnorePointer(
+    key: const ValueKey('file-drop-overlay'),
+    child: ColoredBox(
+      color: const Color(0x99101010),
+      child: Container(
+        margin: const EdgeInsets.all(10),
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: .06),
+          border: Border.all(color: color, width: 3),
+          borderRadius: round(16),
+        ),
+        alignment: Alignment.center,
+        child: Semantics(
+          liveRegion: true,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 34, vertical: 24),
+            decoration: BoxDecoration(
+              color: panel,
+              borderRadius: round(12),
+              border: Border(top: BorderSide(color: color, width: 4)),
+              boxShadow: const [
+                BoxShadow(color: Color(0x66000000), offset: Offset(0, 5)),
+              ],
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                sym(
+                  valid ? Icons.move_to_inbox_rounded : Icons.block_rounded,
+                  44,
+                  color,
+                ),
+                gap(10),
+                txt(valid ? tr('松开即可安装模组') : tr('不支持此文件'), 21, ink, heavy),
+                gap(8),
+                txt(
+                  tr('.mcaddon  .mcpack  .zip  或含 manifest.json 的文件夹'),
+                  13,
+                  muted,
+                ),
+                if (valid && playing) ...[
+                  gap(10),
+                  txt(tr('安装前请先保存并退出游戏。'), 13, peach),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
 class Tap extends StatelessWidget {
   const Tap(
     this.child,
@@ -268,6 +323,7 @@ Widget action(
   Color? color,
   double height = 36,
   bool wide = false,
+  bool compact = false,
   bool quiet = false,
   bool loading = false,
   String tip = '',
@@ -302,7 +358,13 @@ Widget action(
         ? accent
         : tile,
     radius: 9,
-    padding: EdgeInsets.symmetric(horizontal: quiet ? 8 : 13),
+    padding: EdgeInsets.symmetric(
+      horizontal: compact
+          ? 6
+          : quiet
+          ? 8
+          : 13,
+    ),
   );
 }
 

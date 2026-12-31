@@ -36,8 +36,13 @@ target_link_libraries(${BINARY_NAME} PRIVATE flutter flutter_wrapper_app)
 target_link_libraries(${BINARY_NAME} PRIVATE "dwmapi.lib")
 target_include_directories(${BINARY_NAME} PRIVATE "${CMAKE_SOURCE_DIR}")
 
-# 用 Windows 的 HTTPS 关联打开系统默认浏览器。
-target_link_libraries(${BINARY_NAME} PRIVATE shell32)
+# 通过 Windows 处理资源管理器拖放和系统默认浏览器入口。
+target_link_libraries(${BINARY_NAME} PRIVATE shell32 ole32)
+add_executable(drop_checks EXCLUDE_FROM_ALL "../../tool/verify_file_drop.cpp")
+target_compile_features(drop_checks PRIVATE cxx_std_17)
+target_compile_options(drop_checks PRIVATE /utf-8 /EHsc)
+target_link_libraries(drop_checks PRIVATE shell32 ole32 user32 uuid)
+
 add_executable(browser_checks EXCLUDE_FROM_ALL "../../tool/verify_portal.cpp")
 target_compile_features(browser_checks PRIVATE cxx_std_17)
 target_compile_options(browser_checks PRIVATE /utf-8 /EHsc)

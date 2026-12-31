@@ -253,6 +253,11 @@ const translations = <String, (String, String)>{
   "当前世界  {0}": ("World  {0}", "ワールド  {0}"),
   "待应用": ("Pending", "未適用"),
   "应用到世界": ("Apply to world", "ワールドに適用"),
+  "打开游戏": ("Open game", "ゲームを起動"),
+  "打开 Minecraft 基岩版，保留未应用的调整。": (
+    "Open Minecraft Bedrock and keep pending changes in BlockDock.",
+    "未適用の変更を残したまま Minecraft 統合版を起動します。",
+  ),
   "一键恢复": ("Restore", "復元"),
   "有尚未应用的调整": ("Unapplied changes", "未適用の変更"),
   "继续将放弃本次启用、停用和排序调整。已保存的预设不受影响。": (
@@ -839,6 +844,11 @@ const translations = <String, (String, String)>{
   "文件来自商城目录，可能包含免费或订阅内容。购买状态以游戏内为准。": (
     "Store files can include free or subscription content. Check ownership in Minecraft.",
     "無料やサブスクの商品も含まれます。購入状況はゲーム内で確認してください。",
+  ),
+  "模板引用": ("Template reference", "テンプレート参照"),
+  "此世界引用了模板包，版本取自存档。未找到独立文件，无法单独安装或复制。": (
+    "This world references a template pack. The version comes from the save. No separate files were found to install or copy.",
+    "このワールドはテンプレートのパックを参照しています。バージョンはセーブデータのものです。単独で導入・コピーできるファイルは見つかりませんでした。",
   ),
   "模板附带的文件仅在此世界使用。": (
     "Template files only apply to this world.",
@@ -1700,9 +1710,19 @@ const translations = <String, (String, String)>{
     "Try a different category or drop a mod file here.",
     "別のカテゴリを選ぶか Mod ファイルをドロップしてください。",
   ),
-  "拖入 .mcaddon / .mcpack / .zip 安装整套模组": (
-    "Drop .mcaddon / .mcpack / .zip to install a mod",
-    ".mcaddon / .mcpack / .zip をドロップして導入",
+  "将模组文件或文件夹拖入窗口安装": (
+    "Drop mod files or folders anywhere in this window to install",
+    "Mod ファイルやフォルダーをウィンドウにドロップして導入",
+  ),
+  "松开即可安装模组": ("Drop to install mods", "ドロップして Mod を導入"),
+  "不支持此文件": ("Unsupported file", "対応していないファイルです"),
+  ".mcaddon  .mcpack  .zip  或含 manifest.json 的文件夹": (
+    ".mcaddon  .mcpack  .zip  or a folder containing manifest.json",
+    ".mcaddon  .mcpack  .zip  または manifest.json を含むフォルダー",
+  ),
+  "安装前请先保存并退出游戏。": (
+    "Save and quit the game before installing.",
+    "導入する前にゲームを保存して終了してください。",
   ),
   "补齐": ("Complete", "補完"),
   "启用": ("Enable", "有効化"),

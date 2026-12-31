@@ -57,7 +57,28 @@ static List PickPaths(HWND owner, bool folder) {
 }
 
 FlutterWindow::FlutterWindow(const flutter::DartProject& project) : project_(project) {}
-FlutterWindow::~FlutterWindow() {}
+FlutterWindow::~FlutterWindow() { RevokeDropTarget(); }
+
+void FlutterWindow::SubmitFiles(const blockdock::FilePaths& paths) {
+  List files;
+  for (const auto& path : paths) {
+    const auto utf8 = Utf8FromUtf16(path.c_str());
+    if (utf8.empty()) return;
+    files.emplace_back(utf8);
+  }
+  Channel channel(flutter_controller_->engine()->messenger(), kChannel,
+                  &flutter::StandardMethodCodec::GetInstance());
+  channel.InvokeMethod("drop", std::make_unique<Value>(files));
+}
+
+void FlutterWindow::RevokeDropTarget() {
+  if (!drop_target_) return;
+  drop_target_->Disconnect();
+  RevokeDragDrop(flutter_controller_->view()->GetNativeWindow());
+  drop_target_.Reset();
+  OleUninitialize();
+}
+
 bool FlutterWindow::OnCreate() {
   if (!Win32Window::OnCreate()) return false;
   RECT frame = GetClientArea();
@@ -66,7 +87,27 @@ bool FlutterWindow::OnCreate() {
   if (!flutter_controller_->engine() || !flutter_controller_->view()) return false;
   RegisterPlugins(flutter_controller_->engine());
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
-  DragAcceptFiles(GetHandle(), TRUE);
+  if (SUCCEEDED(OleInitialize(nullptr))) {
+    auto target = Microsoft::WRL::Make<blockdock::FileDropTarget>(
+        [this](std::optional<bool> valid) {
+          Channel feedback(flutter_controller_->engine()->messenger(), kChannel,
+                           &flutter::StandardMethodCodec::GetInstance());
+          if (valid.has_value()) {
+            feedback.InvokeMethod("dragEnter", std::make_unique<Value>(*valid));
+          } else {
+            feedback.InvokeMethod("dragLeave", nullptr);
+          }
+        },
+        [this](const blockdock::FilePaths& paths) { SubmitFiles(paths); });
+    if (target && SUCCEEDED(RegisterDragDrop(
+                      flutter_controller_->view()->GetNativeWindow(), target.Get()))) {
+      drop_target_ = std::move(target);
+    } else {
+      OleUninitialize();
+    }
+  }
+  // 仅在 OLE 无法注册时保留旧接口，避免重复安装同一批文件。
+  if (!drop_target_) DragAcceptFiles(GetHandle(), TRUE);
   Channel channel(flutter_controller_->engine()->messenger(), kChannel,
                   &flutter::StandardMethodCodec::GetInstance());
   channel.SetMethodCallHandler([this, language = std::make_shared<std::string>("zh")](const auto& call, auto result) {
@@ -119,6 +160,7 @@ bool FlutterWindow::OnCreate() {
 }
 
 void FlutterWindow::OnDestroy() {
+  RevokeDropTarget();
   StopMarketplace();
   flutter_controller_.reset();
   Win32Window::OnDestroy();
@@ -135,18 +177,9 @@ LRESULT FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
   if (flutter_controller_) {
     if (message == WM_DROPFILES) {
       auto drop = reinterpret_cast<HDROP>(wparam);
-      List paths;
-      const UINT count = DragQueryFileW(drop, 0xFFFFFFFF, nullptr, 0);
-      for (UINT i = 0; i < count; ++i) {
-        const UINT length = DragQueryFileW(drop, i, nullptr, 0);
-        std::vector<wchar_t> path(length + 1);
-        DragQueryFileW(drop, i, path.data(), length + 1);
-        paths.emplace_back(Utf8FromUtf16(path.data()));
-      }
+      const auto paths = blockdock::ReadDropPaths(drop);
       DragFinish(drop);
-      Channel channel(flutter_controller_->engine()->messenger(), kChannel,
-                      &flutter::StandardMethodCodec::GetInstance());
-      channel.InvokeMethod("drop", std::make_unique<Value>(paths));
+      if (!drop_target_ && blockdock::IsModDrop(paths)) SubmitFiles(paths);
       return 0;
     }
     auto result = flutter_controller_->HandleTopLevelWindowProc(hwnd, message, wparam, lparam);

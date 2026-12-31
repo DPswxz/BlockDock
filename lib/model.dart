@@ -50,6 +50,7 @@ enum Source {
   world('世界内'),
   market('市场'),
   template('模板'),
+  templateRef('模板引用'),
   unknown('未找到');
 
   const Source(this._label);
@@ -60,7 +61,10 @@ enum Source {
   ModOrigin? get origin => switch (this) {
     Source.local || Source.development => ModOrigin.thirdParty,
     Source.market => ModOrigin.marketplace,
-    Source.world || Source.template || Source.unknown => null,
+    Source.world ||
+    Source.template ||
+    Source.templateRef ||
+    Source.unknown => null,
   };
 
   String get badgeLabel => switch (this) {
@@ -208,7 +212,11 @@ class PackText {
 }
 
 // 只提取清单引用的字段。不同语言可能各自缺少标题、说明或某个配置名。
-Map<String, Map<String, String>> readPackTexts(String path, Set<String> keys) {
+Map<String, Map<String, String>> readPackTexts(
+  String path,
+  Set<String> keys, {
+  bool allLocales = false,
+}) {
   final result = <String, Map<String, String>>{};
   final dir = Directory(p.join(path, 'texts'));
   if (FileSystemEntity.typeSync(dir.path, followLinks: false) !=
@@ -216,7 +224,9 @@ Map<String, Map<String, String>> readPackTexts(String path, Set<String> keys) {
     return result;
   }
   final localeFile = RegExp(
-    r'^(zh|en|ja)(?:[-_][a-z0-9]+)*\.lang$',
+    allLocales
+        ? r'^[a-z]{2,3}(?:[-_][a-z0-9]+)*\.lang$'
+        : r'^(zh|en|ja)(?:[-_][a-z0-9]+)*\.lang$',
     caseSensitive: false,
   );
   try {
@@ -379,6 +389,8 @@ class Pack {
 
 class Library {
   final List<Pack> packs;
+  // 仅供当前世界展示，不能参与安装、依赖解析或新世界创建。
+  final List<Pack> templateRefs;
   final Map<String, PackText> nameTexts;
   Map<String, String> get names => {
     for (final entry in nameTexts.entries) entry.key: entry.value.value,
@@ -394,6 +406,7 @@ class Library {
     Map<String, String> names,
     List<String> warnings, {
     this.embeddedKeys = const {},
+    this.templateRefs = const [],
   }) : nameTexts = {for (final e in names.entries) e.key: PackText(e.value)},
        warningTexts = [
          for (final warning in warnings) LocalizedText('{0}', [warning]),
@@ -403,9 +416,11 @@ class Library {
     this.nameTexts,
     this.warningTexts, {
     this.embeddedKeys = const {},
+    this.templateRefs = const [],
   });
   Pack lookup(Kind k, Ref ref) =>
       packs.where((x) => x.kind == k && x.matches(ref)).firstOrNull ??
+      templateRefs.where((x) => x.kind == k && x.matches(ref)).firstOrNull ??
       Pack(
         name: nameTexts[ref.id]?.original ?? '',
         localizedNames: nameTexts[ref.id]?.translations ?? const {},
@@ -422,7 +437,7 @@ class Library {
       if (result[item.id]?.version == item.version) return;
       if (result.containsKey(item.id)) throw Problem(tr('模组依赖了同一个包的不同版本。'));
       if (item.globalOnly) throw Problem(tr("{0} 只能在游戏的全局资源中启用。", [item.name]));
-      if (item.source == Source.unknown) {
+      if (item.source == Source.unknown || item.source == Source.templateRef) {
         throw Problem(tr("请先安装 {0}。", [item.name]));
       }
       result[item.id] = item;
@@ -500,7 +515,8 @@ class Library {
     for (final k in Kind.values) {
       for (final ref in current[k]) {
         final pack = lookup(k, ref);
-        if (pack.source == Source.unknown) {
+        if (pack.source == Source.unknown ||
+            pack.source == Source.templateRef) {
           if (original?.find(k, ref.id)?.version != ref.version) {
             result.add(tr("{0}  v{1}  缺少文件", [pack.name, ref.version]));
           }

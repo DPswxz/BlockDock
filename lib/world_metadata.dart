@@ -79,9 +79,11 @@ class NbtWriter {
 
 class WorldMetadata {
   final bool incomplete;
+  final bool fromTemplate;
   final String? templateId, templateVersion;
   const WorldMetadata._({
     this.incomplete = false,
+    this.fromTemplate = false,
     this.templateId,
     this.templateVersion,
   });
@@ -262,16 +264,22 @@ class _LevelReader {
   WorldMetadata read() {
     _start();
     var incomplete = false;
+    var fromTemplate = false;
     String? id, version;
     _visit((name, type, start, payload) {
       if (type == 1 && name == 'HasUncompleteWorldFileOnDisk') {
         incomplete = bytes[payload] == 1;
+      } else if (type == 1 &&
+          (name == 'isFromWorldTemplate' || name == 'isFromLockedTemplate')) {
+        fromTemplate = fromTemplate || bytes[payload] == 1;
       } else if (type == 8 && name == 'worldTemplateUUID') {
         final value = utf8.decode(
           Uint8List.sublistView(bytes, payload + 2, offset),
         );
         try {
-          id = parseId(value);
+          id = value == '00000000-0000-0000-0000-000000000000'
+              ? null
+              : parseId(value);
         } on Problem {
           id = null;
         }
@@ -288,6 +296,7 @@ class _LevelReader {
     });
     return WorldMetadata._(
       incomplete: incomplete,
+      fromTemplate: fromTemplate,
       templateId: id,
       templateVersion: version,
     );

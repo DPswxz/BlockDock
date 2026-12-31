@@ -767,13 +767,7 @@ extension _Views on _HomeState {
               children: [
                 sym(Icons.file_download_outlined, 16, dim),
                 gap(7),
-                Expanded(
-                  child: txt(
-                    tr('拖入 .mcaddon / .mcpack / .zip 安装整套模组'),
-                    12,
-                    muted,
-                  ),
-                ),
+                Expanded(child: txt(tr('将模组文件或文件夹拖入窗口安装'), 12, muted)),
               ],
             ),
           ),
@@ -786,9 +780,13 @@ extension _Views on _HomeState {
     mod.parts.where((x) => x.icon != null).firstOrNull ?? mod.main,
     size,
   );
-  String spaceOf(Pack x) => x.path != null && !sizes.containsKey(x.path)
-      ? '…'
-      : sizeText(sizes[x.path]);
+  String spaceOf(Pack x) {
+    if (x.source == Source.templateRef) return 'v${x.version}';
+    return x.path != null && !sizes.containsKey(x.path)
+        ? '…'
+        : sizeText(sizes[x.path]);
+  }
+
   Widget modRow(Mod mod, bool slim, {bool account = false}) {
     final hidden = account ? _accountHidden : hiddenView;
     final bytes = account ? mod.bytes(sizes) : null;
@@ -837,7 +835,8 @@ extension _Views on _HomeState {
                         ),
                       ),
                       gap(7),
-                      Flexible(child: txt('v${mod.main.version}', 11.5, dim)),
+                      if (mod.source != Source.templateRef)
+                        Flexible(child: txt('v${mod.main.version}', 11.5, dim)),
                     ],
                   ),
                   gap(4),
@@ -917,7 +916,9 @@ extension _Views on _HomeState {
                     ],
                   ),
                 ),
-                editable ? () => toggle(mod) : null,
+                editable && (enabled || mod.source != Source.templateRef)
+                    ? () => toggle(mod)
+                    : null,
                 fill: enabled ? accentPanel : tile,
                 tip: enabled
                     ? tr('整套停用')
@@ -998,6 +999,13 @@ extension _Views on _HomeState {
     final total = draft[primary].length;
     final missing = total - visible.length;
     final pad = slim ? 11.0 : 16.0;
+    final compact = MediaQuery.sizeOf(context).width < 1030;
+    final status = playing
+        ? tr('游戏运行中')
+        : editable
+        ? tr('已同步')
+        : tr('未选择');
+    void undoDraft() => repaint(() => draft = world!.config.copy());
     void move(int from, int dest) {
       repaint(() => mods.reorder(draft, primary, from, dest, hidden));
     }
@@ -1036,7 +1044,10 @@ extension _Views on _HomeState {
                   alignment: Alignment.centerRight,
                   fit: BoxFit.scaleDown,
                   child: txt(
-                    packs.isNotEmpty && known.isEmpty
+                    packs.isNotEmpty &&
+                            packs.every((p) => p.source == Source.templateRef)
+                        ? tr('模板引用')
+                        : packs.isNotEmpty && known.isEmpty
                         ? (sizes.isEmpty ? '…' : tr('未知'))
                         : '${known.length < packs.length ? '≥ ' : ''}${sizeText(n)}',
                     13,
@@ -1262,44 +1273,56 @@ extension _Views on _HomeState {
             padding: EdgeInsets.all(pad - 1),
             child: Row(
               children: [
-                if (dirty)
+                if (dirty && compact)
+                  square(Icons.undo_rounded, tr('撤销全部未应用的调整'), undoDraft)
+                else if (dirty)
                   action(
                     tr('撤销'),
                     Icons.undo_rounded,
-                    () => repaint(() => draft = world!.config.copy()),
+                    undoDraft,
                     quiet: true,
                     tip: tr('撤销全部未应用的调整'),
                   )
                 else
                   Row(
                     children: [
-                      sym(
-                        playing
-                            ? Icons.lock_outline
-                            : Icons.check_circle_outline_rounded,
-                        15,
-                        playing ? peach : accent,
+                      hint(
+                        status,
+                        sym(
+                          playing
+                              ? Icons.lock_outline
+                              : Icons.check_circle_outline_rounded,
+                          15,
+                          playing ? peach : accent,
+                        ),
                       ),
-                      gap(6),
-                      txt(
-                        playing
-                            ? tr('游戏运行中')
-                            : editable
-                            ? tr('已同步')
-                            : tr('未选择'),
-                        12,
-                        muted,
-                      ),
+                      if (!compact) ...[gap(6), txt(status, 12, muted)],
                     ],
                   ),
                 gap(10),
                 Expanded(
+                  flex: compact ? 5 : 3,
                   child: action(
                     tr('应用到世界'),
                     Icons.check_rounded,
                     dirty && editable ? applyDraft : null,
                     primary: true,
                     wide: true,
+                    compact: compact,
+                    height: 39,
+                  ),
+                ),
+                gap(8),
+                Expanded(
+                  flex: compact ? 4 : 2,
+                  child: action(
+                    tr('打开游戏'),
+                    Icons.play_arrow_rounded,
+                    launchGame,
+                    color: accent,
+                    tip: tr('打开 Minecraft 基岩版，保留未应用的调整。'),
+                    wide: true,
+                    compact: compact,
                     height: 39,
                   ),
                 ),

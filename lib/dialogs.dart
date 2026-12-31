@@ -288,7 +288,12 @@ extension _Dialogs on _HomeState {
                         Text(mod.name, style: font(15, ink, bold)),
                         gap(6),
                         txt(
-                          '${categoryTitle(mod.category(prefs.categories))}  ${mod.location}  ${sizeText(mod.bytes(sizes))}',
+                          [
+                            categoryTitle(mod.category(prefs.categories)),
+                            mod.location,
+                            if (x.source != Source.templateRef)
+                              sizeText(mod.bytes(sizes)),
+                          ].join('  '),
                           12,
                           muted,
                         ),
@@ -320,7 +325,8 @@ extension _Dialogs on _HomeState {
                           gap(8),
                           txt('v${part.version}', 12, muted),
                           const Spacer(),
-                          txt(sizeText(sizes[part.path]), 13, ink, bold),
+                          if (part.source != Source.templateRef)
+                            txt(sizeText(sizes[part.path]), 13, ink, bold),
                           if (part.path != null) ...[
                             gap(6),
                             square(
@@ -394,6 +400,8 @@ extension _Dialogs on _HomeState {
               if (x.source == Source.market)
                 note(tr('文件来自商城目录，可能包含免费或订阅内容。购买状态以游戏内为准。')),
               if (x.source == Source.template) note(tr('模板附带的文件仅在此世界使用。')),
+              if (x.source == Source.templateRef)
+                note(tr('此世界引用了模板包，版本取自存档。未找到独立文件，无法单独安装或复制。')),
               if (x.source == Source.unknown)
                 note(tr('未找到对应文件。管理器会保留原有引用，除非你主动停用或替换。'), color: peach),
               if (canShareMod(library, mod)) ...[
@@ -432,7 +440,12 @@ extension _Dialogs on _HomeState {
       if (!mounted) return;
       matched = templates.where((t) => t.path == info.path).firstOrNull;
       // 只为预览补全模板包。当前世界的可用包库保持独立。
-      preview = Library([...library.packs, ...info.packs], library.names, []);
+      preview = Library.withNames(
+        [...library.packs, ...info.packs],
+        library.nameTexts,
+        [],
+        templateRefs: library.templateRefs,
+      );
     }
     var kind = preset[Kind.resource].isEmpty && preset[Kind.behavior].isNotEmpty
         ? Kind.behavior
@@ -876,7 +889,7 @@ extension _Dialogs on _HomeState {
               ? library.lookup(pack.kind, pack.ref)
               : pack;
           final reason = switch (x.source) {
-            Source.template => tr('模板专属'),
+            Source.template || Source.templateRef => tr('模板专属'),
             Source.world => tr('世界专属'),
             Source.unknown => tr('未找到对应版本'),
             _ when pack.source == Source.unknown => tr('未找到对应版本'),

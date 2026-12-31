@@ -42,10 +42,10 @@ class Shelf {
     final warnings = <LocalizedText>[];
     final restorable = <TrashItem>[];
     final past = <String, PastPack>{};
-    final known = <String>{
+    final known = <(Kind, String)>{
       for (final pack in library.packs)
         if (pack.source != Source.world && pack.source != Source.template)
-          pack.key,
+          (pack.kind, pack.key),
     };
     final installed = library.packs
         .where((x) => x.source.origin != null)
@@ -76,21 +76,21 @@ class Shelf {
         }
         if (ok) {
           restorable.add(item);
-          known.addAll(item.parts.map((pack) => pack.key));
+          known.addAll(item.parts.map((pack) => (pack.kind, pack.key)));
         }
       }
     } catch (e) {
       warnings.add(LocalizedText("有回收站记录无法读取。{0}", [scanError(e)]));
     }
     for (final world in worlds) {
-      final local = <String>{};
+      final local = <(Kind, String)>{};
       // 对世界自带包仅使用其所在世界来判断缺失。
       for (final kind in Kind.values) {
         try {
           for (final d in dirs(p.join(world.path, kind.folder))) {
             if (!File(p.join(d.path, 'manifest.json')).existsSync()) continue;
             try {
-              local.add(Pack.read(d.path, kind, Source.world).key);
+              local.add((kind, Pack.read(d.path, kind, Source.world).key));
             } catch (_) {
               warnings.add(
                 LocalizedText("「{0}」有{1}清单无法读取", [world.name, kind.labelText]),
@@ -103,12 +103,25 @@ class Shelf {
           );
         }
       }
-      for (final t in WorldTemplate.matching(layout, world, warnings)) {
-        local.addAll(t.packs(warnings).map((pack) => pack.key));
+      final match = TemplateMatch.find(layout, world, warnings);
+      final templateIds = <(Kind, String)>{};
+      for (final pack in match.files(warnings)) {
+        local.add((pack.kind, pack.key));
+        if (world.config.find(pack.kind, pack.id)?.version == pack.version) {
+          templateIds.add((pack.kind, pack.id));
+        }
+      }
+      final history = world.packHistory(warnings, shelf: true);
+      for (final ref in match.references(history, {...known, ...local})) {
+        templateIds.add((ref.kind, ref.id));
       }
       void remember(String id, String version, Kind kind, PackText text) {
         final key = '$id@$version';
-        if (known.contains(key) || local.contains(key)) return;
+        if (known.contains((kind, key)) ||
+            local.contains((kind, key)) ||
+            templateIds.contains((kind, id))) {
+          return;
+        }
         final rec = past.putIfAbsent(
           key,
           () => PastPack(id, version, kind, const PackText('')),
@@ -117,34 +130,12 @@ class Shelf {
         rec.worlds.add(world.name);
       }
 
-      for (final kind in Kind.values) {
-        final path = p.join(world.path, 'world_${kind.code}_pack_history.json');
-        if (File(path).existsSync()) {
-          try {
-            checkUnder(world.path, path);
-            for (final row in readObject(path)['packs'] as List) {
-              try {
-                remember(
-                  parseId(row['uuid']),
-                  versionParts(row['version']).join('.'),
-                  kind,
-                  PackText.fromJson(row['name']),
-                );
-              } catch (_) {
-                warnings.add(
-                  LocalizedText("「{0}」存在无效的{1}历史条目", [
-                    world.name,
-                    kind.labelText,
-                  ]),
-                );
-              }
-            }
-          } catch (_) {
-            warnings.add(
-              LocalizedText("「{0}」的{1}历史不可读", [world.name, kind.labelText]),
-            );
-          }
+      for (final entry in history) {
+        if (entry.version case final version?) {
+          remember(entry.id, version, entry.kind, entry.name);
         }
+      }
+      for (final kind in Kind.values) {
         for (final ref in world.config[kind]) {
           remember(
             ref.id,

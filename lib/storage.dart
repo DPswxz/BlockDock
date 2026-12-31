@@ -12,6 +12,8 @@ import 'game_process.dart';
 import 'world_metadata.dart';
 export 'game_process.dart' show gameRunning;
 
+part 'template_match.dart';
+
 String unique() =>
     '${DateTime.now().microsecondsSinceEpoch}-${Random.secure().nextInt(1 << 30)}';
 List<Directory> dirs(String dir) => Directory(dir).existsSync()
@@ -67,32 +69,46 @@ class WorldTemplate {
 
   String get title => localizedName(localizedNames, _title);
   final bool canCreate;
+  final Map<String, String> _dependencies;
+  late final _defaults = _TemplateDefaults.read(path);
   WorldTemplate(
     this.id,
     this.version,
     this.path, {
     this._title = '',
     this._localizedNames = const {},
+    this._dependencies = const {},
     this.canCreate = false,
   });
-  static WorldTemplate read(String path) {
+  static WorldTemplate read(String path) => _read(path, packsOnly: false);
+
+  static WorldTemplate _read(
+    String path, {
+    required bool packsOnly,
+    bool fromSave = false,
+  }) {
     final manifest = readObject(p.join(path, 'manifest.json'), lenient: true);
     final header = manifest['header'] as Json;
+    final level = File(p.join(path, 'level.dat'));
+    final hasLevel = level.existsSync() && level.lengthSync() > 0;
     if (!(manifest['modules'] as List).any(
           (m) => m['type'] == 'world_template',
         ) ||
-        !File(p.join(path, 'level.dat')).existsSync() ||
-        File(p.join(path, 'level.dat')).lengthSync() == 0) {
+        (!packsOnly && !hasLevel)) {
       throw Problem(tr('模板缺少世界模块或 level.dat，未安装。'));
     }
     var title = '';
-    try {
-      final name = p.join(path, 'levelname.txt');
-      noLink(name);
-      title = plain(readSmall(name, limit: 4096));
-    } catch (_) {}
+    if (!fromSave) {
+      try {
+        final name = p.join(path, 'levelname.txt');
+        noLink(name);
+        title = plain(readSmall(name, limit: 4096));
+      } catch (_) {}
+    }
     final key = plain(header['name']?.toString() ?? '');
-    final names = readPackTexts(path, {key})[key] ?? const <String, String>{};
+    final names =
+        readPackTexts(path, {key}, allLocales: true)[key] ??
+        const <String, String>{};
     if (title == 'pack.name' || (title == key && names.isNotEmpty)) title = '';
     if (title.isEmpty && names.isEmpty) {
       title = key.isEmpty || key == 'pack.name' ? p.basename(path) : key;
@@ -103,8 +119,10 @@ class WorldTemplate {
       path,
       title: title,
       localizedNames: names,
+      dependencies: _dependencyVersions(manifest),
       // 只有可自定义的随机种子模板才适合建立新的空地形数据库。
       canCreate:
+          hasLevel &&
           header['allow_random_seed'] == true &&
           (header['lock_template_options'] ?? false) == false &&
           FileSystemEntity.typeSync(p.join(path, 'db'), followLinks: false) ==
@@ -112,17 +130,29 @@ class WorldTemplate {
     );
   }
 
-  static List<WorldTemplate> scan(Layout layout, {bool strict = false}) {
-    final root = layout.store;
-    if (root == null) return [];
-    final dir = p.join(root, 'world_templates');
-    checkUnder(root, dir);
+  static List<WorldTemplate> scan(Layout layout, {bool strict = false}) =>
+      _scan(layout, strict: strict, packsOnly: false);
+
+  // 部分缓存仍有模板和包清单，但缺少原始地形。只用于现有世界查包。
+  static List<WorldTemplate> _scan(
+    Layout layout, {
+    required bool strict,
+    required bool packsOnly,
+  }) {
     final result = <WorldTemplate>[];
-    for (final d in dirs(dir)) {
+    for (final (root, dir) in layout.templateFolders) {
       try {
-        checkUnder(root, p.join(d.path, 'manifest.json'));
-        checkUnder(root, p.join(d.path, 'level.dat'));
-        result.add(read(d.path));
+        checkUnder(root, dir);
+        for (final d in dirs(dir)) {
+          try {
+            final path = templateManifestFolder(d.path);
+            checkUnder(root, p.join(path, 'manifest.json'));
+            checkUnder(root, p.join(path, 'level.dat'));
+            result.add(_read(path, packsOnly: packsOnly));
+          } catch (_) {
+            if (strict) rethrow;
+          }
+        }
       } catch (_) {
         if (strict) throw Problem(tr('本机有世界模板无法读取，已停止安装以免重复。'));
       }
@@ -130,32 +160,11 @@ class WorldTemplate {
     return result;
   }
 
-  // 从商城模板创建的存档通常只在 level.dat 中保留模板标识。
-  // 旧存档仍可使用根目录清单，不能按世界名称推断模板。
   static List<WorldTemplate> matching(
     Layout layout,
     World world,
     List<LocalizedText> warnings,
-  ) {
-    if (layout.store == null) return [];
-    try {
-      var id = world.metadata.templateId;
-      if (id == null) {
-        final manifest = p.join(world.path, 'manifest.json');
-        if (!File(manifest).existsSync()) return [];
-        checkUnder(world.path, manifest);
-        id = parseId(readObject(manifest, lenient: true)['header']['uuid']);
-      }
-      final version = world.metadata.templateVersion;
-      return [
-        for (final t in scan(layout))
-          if (t.id == id && (version == null || t.version == version)) t,
-      ];
-    } catch (_) {
-      warnings.add(const LocalizedText('无法读取世界模板的包清单'));
-      return [];
-    }
-  }
+  ) => [?TemplateMatch.find(layout, world, warnings)._exact];
 
   Iterable<Pack> packs(List<LocalizedText> warnings) sync* {
     for (final k in Kind.values) {
@@ -178,10 +187,13 @@ Iterable<Pack> _readPacks(
 ) sync* {
   for (final dir in dirs(folder)) {
     try {
-      final manifest = p.join(dir.path, 'manifest.json');
+      final path = source == Source.template
+          ? templateManifestFolder(dir.path)
+          : dir.path;
+      final manifest = p.join(path, 'manifest.json');
       if (!File(manifest).existsSync()) continue;
       noLink(manifest);
-      yield Pack.read(dir.path, kind, source);
+      yield Pack.read(path, kind, source);
     } catch (e) {
       warnings.add(
         LocalizedText('{0}  {1}', [p.basename(dir.path), scanError(e)]),
@@ -225,7 +237,7 @@ StoreStamp? libraryStamp(Layout layout, String? activeWorld, String trash) {
     mark(p.join(path, 'manifest.json'));
   }
 
-  void folders(String root, {bool development = false}) {
+  void folders(String root, {bool development = false, bool template = false}) {
     for (final k in Kind.values) {
       final base = p.join(
         root,
@@ -233,7 +245,7 @@ StoreStamp? libraryStamp(Layout layout, String? activeWorld, String trash) {
       );
       noLink(base);
       for (final child in dirs(base)) {
-        pack(child.path);
+        pack(template ? templateManifestFolder(child.path) : child.path);
       }
     }
   }
@@ -248,16 +260,18 @@ StoreStamp? libraryStamp(Layout layout, String? activeWorld, String trash) {
       // 顶层目录可含商城的其它缓存，不把这些文件的变化计入模组变更。
       stamp[store] = (0, 0);
       folders(store);
-      final base = p.join(store, 'world_templates');
-      noLink(base);
+    }
+    for (final (root, base) in layout.templateFolders) {
+      checkUnder(root, base);
       for (final dir in dirs(base)) {
-        pack(dir.path);
-        mark(p.join(dir.path, 'level.dat'));
-        mark(p.join(dir.path, 'levelname.txt'));
+        final path = templateManifestFolder(dir.path);
+        pack(path);
+        mark(p.join(path, 'level.dat'));
+        mark(p.join(path, 'levelname.txt'));
         for (final k in Kind.values) {
-          mark(p.join(dir.path, k.file));
+          mark(p.join(path, k.file));
         }
-        folders(dir.path);
+        folders(path, template: true);
       }
     }
     noLink(layout.worlds);
@@ -297,6 +311,14 @@ class Layout {
   final String? store, users;
   Layout(this.account, this.shared, this._title, {this.store, this.users});
   String get worlds => p.join(account, 'minecraftWorlds');
+  Iterable<(String, String)> get templateFolders sync* {
+    if (store case final root?) yield (root, p.join(root, 'world_templates'));
+    for (final root in {account, shared}) {
+      yield (root, p.join(root, 'world_templates'));
+      yield (root, p.join(root, 'development_world_templates'));
+    }
+  }
+
   String get accountName => p.basename(p.dirname(p.dirname(account)));
   String get key => sha256
       .convert(utf8.encode(account.toLowerCase()))
@@ -456,25 +478,15 @@ class Layout {
       packs.putIfAbsent(allCopies ? pack.path! : pack.key, () => pack);
     }
 
+    final history = world?.packHistory(warnings) ?? const <PackHistory>[];
+    for (final entry in history) {
+      final text = entry.name;
+      if (text.original.isEmpty && text.translations.isEmpty) continue;
+      final previous = names[entry.id];
+      names[entry.id] = previous == null ? text : text.withFallback(previous);
+    }
     // 扫描本机已下载的商店包，模板只在匹配的世界显示。
     for (final k in Kind.values) {
-      if (world != null) {
-        final history = p.join(world.path, 'world_${k.code}_pack_history.json');
-        if (File(history).existsSync()) {
-          try {
-            for (final x in readObject(history)['packs']) {
-              final id = parseId(x['uuid']);
-              final text = PackText.fromJson(x['name']);
-              if (text.original.isEmpty && text.translations.isEmpty) continue;
-              names[id] = names[id] == null
-                  ? text
-                  : text.withFallback(names[id]!);
-            }
-          } catch (_) {
-            warnings.add(LocalizedText("无法读取{0}历史名称", [k.labelText]));
-          }
-        }
-      }
       void scanDir(String dir, Source src) {
         _readPacks(dir, k, src, warnings).forEach(add);
       }
@@ -486,10 +498,15 @@ class Layout {
         scanDir(p.join(store!, k.folder), Source.market);
       }
     }
+    final refs = <Pack>[];
     if (includeStore && world != null) {
-      for (final t in WorldTemplate.matching(this, world, warnings)) {
-        t.packs(warnings).forEach(add);
-      }
+      final match = TemplateMatch.find(this, world, warnings);
+      match.files(warnings).forEach(add);
+      refs.addAll(
+        match.references(history, {
+          for (final pack in packs.values) (pack.kind, pack.key),
+        }),
+      );
     }
     final list = packs.values.toList()
       ..sort((a, b) {
@@ -504,9 +521,18 @@ class Layout {
       names,
       warnings,
       embeddedKeys: embedded.keys.toSet(),
+      templateRefs: refs,
     );
   }
 }
+
+typedef PackHistory = ({
+  Kind kind,
+  String id,
+  String? version,
+  PackText name,
+  bool? redownloadable,
+});
 
 class World {
   final String path, name;
@@ -530,6 +556,61 @@ class World {
   String? get icon =>
       _iconStat.type == FileSystemEntityType.file ? _iconFile.path : null;
   DateTime get iconModified => _iconStat.modified;
+
+  List<PackHistory> packHistory(
+    List<LocalizedText> warnings, {
+    bool shelf = false,
+  }) {
+    final result = <PackHistory>[];
+    for (final k in Kind.values) {
+      final file = p.join(path, 'world_${k.code}_pack_history.json');
+      if (!File(file).existsSync()) continue;
+      final warning = LocalizedText("无法读取{0}历史名称", [k.labelText]);
+      try {
+        checkUnder(path, file);
+        for (final row in readObject(file)['packs'] as List) {
+          try {
+            final id = parseId(row['uuid']);
+            String? version;
+            try {
+              version = versionParts(row['version']).join('.');
+            } on Problem {
+              // 旧历史可能只有名称。仍可展示，不能推断安装版本。
+              if (shelf) {
+                warnings.add(
+                  LocalizedText("「{0}」存在无效的{1}历史条目", [name, k.labelText]),
+                );
+              }
+            }
+            result.add((
+              kind: k,
+              id: id,
+              version: version,
+              name: PackText.fromJson(row['name']),
+              redownloadable: row['can_be_redownloaded'] is bool
+                  ? row['can_be_redownloaded'] as bool
+                  : null,
+            ));
+          } catch (_) {
+            if (shelf) {
+              warnings.add(
+                LocalizedText("「{0}」存在无效的{1}历史条目", [name, k.labelText]),
+              );
+            } else if (!warnings.contains(warning)) {
+              warnings.add(warning);
+            }
+          }
+        }
+      } catch (_) {
+        warnings.add(
+          shelf
+              ? LocalizedText("「{0}」的{1}历史不可读", [name, k.labelText])
+              : warning,
+        );
+      }
+    }
+    return result;
+  }
 
   factory World.read(String path) {
     final level = File(p.join(path, 'level.dat'));

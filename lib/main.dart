@@ -57,8 +57,10 @@ class BlockDock extends StatefulWidget {
     this.contentLength,
     this.isGameRunning = gameRunning,
     this.sendWorldImport = requestWorldImport,
+    this.openGame = requestGameLaunch,
   });
   final bool Function() isGameRunning;
+  final bool Function() openGame;
   final bool Function(String) sendWorldImport;
   final FetchContent? fetchContent;
   final Future<int?> Function(Uri)? contentLength;
@@ -195,6 +197,7 @@ class _BlockDockState extends State<BlockDock> {
       contentLength: widget.contentLength,
       isGameRunning: widget.isGameRunning,
       sendWorldImport: widget.sendWorldImport,
+      openGame: widget.openGame,
     ),
   );
 }
@@ -305,8 +308,10 @@ class Home extends StatefulWidget {
     this.contentLength,
     this.isGameRunning = gameRunning,
     this.sendWorldImport = requestWorldImport,
+    this.openGame = requestGameLaunch,
   });
   final bool Function() isGameRunning;
+  final bool Function() openGame;
   final bool Function(String) sendWorldImport;
   final FetchContent? fetchContent;
   final Future<int?> Function(Uri)? contentLength;
@@ -437,6 +442,7 @@ class _HomeState extends State<Home> {
   int filter = 0;
   bool hiddenView = false;
   final _notice = ValueNotifier<String?>(null);
+  final _fileHover = ValueNotifier<bool?>(null);
   Timer? _noticeTimer;
   String? busy = tr('正在读取游戏目录');
   bool get dirty => world != null && !world!.config.same(draft);
@@ -449,16 +455,34 @@ class _HomeState extends State<Home> {
     super.initState();
     market.addListener(_marketChanged);
     lifecycle = AppLifecycleListener(
+      onResume: () {
+        if (!mounted || busy != null) return;
+        try {
+          final running = widget.isGameRunning();
+          if (running != playing) repaint(() => playing = running);
+        } on Problem {
+          // 仅更新状态提示。写入前仍会独立检查游戏进程。
+        }
+      },
       onExitRequested: () async {
         if (busy != null || _creatingWorld) return AppExitResponse.cancel;
         return await discard() ? AppExitResponse.exit : AppExitResponse.cancel;
       },
     );
     _native.setMethodCallHandler((call) async {
-      if (call.method == 'drop' &&
+      if (!mounted) return;
+      final ready =
           busy == null &&
-          mounted &&
-          ModalRoute.of(context)?.isCurrent == true) {
+          initError == null &&
+          ModalRoute.of(context)?.isCurrent == true;
+      if (call.method == 'dragEnter') {
+        _fileHover.value = ready ? call.arguments == true : null;
+        return;
+      }
+      if (call.method == 'dragLeave' || call.method == 'drop') {
+        _fileHover.value = null;
+      }
+      if (call.method == 'drop' && ready) {
         await addFiles(List<String>.from(call.arguments));
       }
     });
@@ -471,6 +495,7 @@ class _HomeState extends State<Home> {
     _covers?.dispose();
     _noticeTimer?.cancel();
     _notice.dispose();
+    _fileHover.dispose();
     _downloadProgress.dispose();
     lifecycle.dispose();
     market.removeListener(_marketChanged);
@@ -670,6 +695,16 @@ class _HomeState extends State<Home> {
               ],
             ),
           noticeBar(),
+          if (busy == null && initError == null)
+            Positioned.fill(
+              child: ValueListenableBuilder<bool?>(
+                valueListenable: _fileHover,
+                builder: (context, valid, _) =>
+                    valid != null && ModalRoute.isCurrentOf(context) == true
+                    ? fileDropOverlay(valid, playing: playing)
+                    : const SizedBox.shrink(),
+              ),
+            ),
           if (busy != null) ...[
             const ModalBarrier(dismissible: false, color: Color(0x89101010)),
             Center(
